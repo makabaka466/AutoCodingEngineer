@@ -15,12 +15,12 @@ def test_cli_supports_backward_compatible_invocation(sample_repo_path: Path):
             "--project-path",
             str(sample_repo_path),
             "--task",
-            "Optimize upload workflow consistency",
+            "优化上传接口事务一致性问题",
         ],
     )
 
     assert result.exit_code == 0
-    assert "Analysis complete" in result.stdout
+    assert "分析完成" in result.stdout
 
 
 def test_cli_plan_change_dry_run(sample_repo_path: Path):
@@ -32,7 +32,7 @@ def test_cli_plan_change_dry_run(sample_repo_path: Path):
             "--project-path",
             str(sample_repo_path),
             "--task",
-            "Fix upload workflow inconsistency",
+            "修复上传接口中 IOT 表成功但 testMod 表缺失的问题",
             "--mode",
             "plan-change",
             "--dry-run",
@@ -40,7 +40,7 @@ def test_cli_plan_change_dry_run(sample_repo_path: Path):
     )
 
     assert result.exit_code == 0
-    assert "Change plan generated" in result.stdout
+    assert "修改计划" in result.stdout
 
 
 def test_cli_apply_change_requires_apply_flag(sample_repo_path: Path):
@@ -52,14 +52,14 @@ def test_cli_apply_change_requires_apply_flag(sample_repo_path: Path):
             "--project-path",
             str(sample_repo_path),
             "--task",
-            "Fix upload workflow inconsistency",
+            "修复上传接口中 IOT 表成功但 testMod 表缺失的问题",
             "--mode",
             "apply-change",
         ],
     )
 
     assert result.exit_code != 0
-    assert "requires --apply" in result.stdout
+    assert "必须显式传入 --apply" in result.stdout
 
 
 def test_cli_plan_change_supports_analysis_json(
@@ -103,4 +103,4 @@ def test_cli_plan_change_supports_analysis_json(
     )
 
     assert result.exit_code == 0
-    assert "Change plan generated" in result.stdout
+    assert "修改计划已生成" in result.stdout

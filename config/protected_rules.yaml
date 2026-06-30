@@ -1,22 +1,36 @@
 protected_rules:
-  - name: "API compatibility"
-    description: "Avoid changing request or response contracts and route bindings casually."
+  - name: "接口兼容性保护"
+    level: "normal"
+    description: "不得随意修改接口入参字段、返回结构和路由地址"
     patterns:
       - "**/*Controller.cs"
       - "Controllers/**/*.cs"
       - "**/*controller.py"
       - "controllers/**/*.py"
 
-  - name: "Production configuration"
-    description: "Production configuration files need explicit human review."
+  - name: "生产配置保护"
+    level: "high"
+    description: "生产配置文件高风险，默认禁止自动修改"
     patterns:
       - "appsettings.Production.json"
       - "web.config"
 
-  - name: "Secret material"
-    description: "Secrets and key material should never be modified automatically."
+  - name: "密钥文件保护"
+    level: "blocked"
+    description: "密钥文件禁止自动修改"
     patterns:
       - ".env"
       - "*.pem"
       - "*.key"
       - "*.pfx"
+
+  - name: "SQL 高危操作保护"
+    level: "high"
+    description: "涉及危险 SQL 时需要强确认"
+    patterns:
+      - "**/*.sql"
+    dangerous_keywords:
+      - "DROP TABLE"
+      - "TRUNCATE TABLE"
+      - "DELETE FROM"
+      - "UPDATE"

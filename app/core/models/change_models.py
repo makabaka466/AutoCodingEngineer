@@ -12,6 +12,7 @@ class CandidateChangeFile(BaseModel):
     can_modify: bool
     block_reasons: list[str] = Field(default_factory=list)
     related_evidence: list[str] = Field(default_factory=list)
+    protected_level: str = "normal"
 
 
 class ChangePlan(BaseModel):
@@ -40,6 +41,14 @@ class PatchOperation(BaseModel):
     reason: str
 
 
+class PatchValidationResult(BaseModel):
+    """Validation result for a patch operation."""
+
+    passed: bool
+    warnings: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+
+
 class PatchPlan(BaseModel):
     """A bounded set of patch operations."""
 
@@ -49,6 +58,8 @@ class PatchPlan(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     blocked: bool = False
     blocked_reasons: list[str] = Field(default_factory=list)
+    requires_confirmation: bool = True
+    protected_level: str = "normal"
 
 
 class DiffGuardResult(BaseModel):

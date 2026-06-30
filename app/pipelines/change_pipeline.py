@@ -41,6 +41,11 @@ class ChangePipeline:
         dry_run: bool,
         apply_changes: bool,
         analysis_json: Path | None = None,
+        yes: bool = False,
+        allow_protected: bool = False,
+        confirm_token: str = "",
+        max_changed_files: int = 3,
+        max_diff_lines: int = 120,
     ) -> ChangePipelineResult:
         if analysis_json is not None:
             analysis_result = load_analysis_pipeline_result(analysis_json)
@@ -55,7 +60,14 @@ class ChangePipeline:
             analysis=analysis_result.analysis,
             scope_control=analysis_result.scope_control,
         )
+        protected_level = "normal"
+        if any(item.protected_level == "blocked" for item in change_plan.candidate_files):
+            protected_level = "blocked"
+        elif any(item.protected_level == "high" for item in change_plan.candidate_files):
+            protected_level = "high"
+
         patch_plan = self.patch_generator.build(change_plan=change_plan, dry_run=dry_run)
+        patch_plan.protected_level = protected_level
         patch_apply_result = None
         change_report_paths = None
 
@@ -72,6 +84,8 @@ class ChangePipeline:
                 change_plan=change_plan,
                 changed_files=relative_files,
                 diff_text=patch_apply_result.diff_summary,
+                max_changed_files=max_changed_files,
+                max_diff_lines=max_diff_lines,
             )
             patch_apply_result.guard_result = guard_result
             change_report_paths = self.change_report_builder.build(
@@ -87,6 +101,12 @@ class ChangePipeline:
                 protected_logic=change_plan.protected_logic,
                 warnings=guard_result.warnings + guard_result.errors,
                 backup_id=patch_apply_result.backup_id,
+                confirmation={
+                    "apply": apply_changes,
+                    "yes": yes,
+                    "allow_protected": allow_protected,
+                    "confirm_token": confirm_token,
+                },
             )
 
         return ChangePipelineResult(

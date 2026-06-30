@@ -12,14 +12,17 @@ class ProtectedRule(BaseModel):
 
     name: str
     description: str
+    level: str = "normal"
     patterns: list[str] = Field(default_factory=list)
     keywords: list[str] = Field(default_factory=list)
+    dangerous_keywords: list[str] = Field(default_factory=list)
 
 
 DEFAULT_PROTECTED_RULES = [
     ProtectedRule(
-        name="API compatibility",
-        description="Avoid changing request or response contracts and route bindings casually.",
+        name="接口兼容性保护",
+        level="normal",
+        description="不得随意修改接口入参字段、返回结构和路由地址",
         patterns=[
             "**/*controller.py",
             "**/*controller.cs",
@@ -29,14 +32,16 @@ DEFAULT_PROTECTED_RULES = [
         keywords=["controller", "route", "api"],
     ),
     ProtectedRule(
-        name="Production configuration",
-        description="Production configuration files need explicit human review.",
+        name="生产配置保护",
+        level="high",
+        description="生产配置文件高风险，默认禁止自动修改",
         patterns=["appsettings.production.json", "**/web.config"],
         keywords=["appsettings.production", "connectionstrings"],
     ),
     ProtectedRule(
-        name="Secret material",
-        description="Secrets and key material should never be modified automatically.",
+        name="密钥文件保护",
+        level="blocked",
+        description="密钥文件禁止自动修改",
         patterns=[".env", "*.pem", "*.key", "*.pfx"],
         keywords=["secret", "private key"],
     ),
@@ -75,6 +80,7 @@ def match_protected_rules(
             keyword.lower() in normalized_path or keyword.lower() in lowered_text
             for keyword in rule.keywords
         )
-        if pattern_hit or keyword_hit:
+        danger_hit = any(keyword.lower() in lowered_text for keyword in rule.dangerous_keywords)
+        if pattern_hit or keyword_hit or danger_hit:
             matched.append(rule)
     return matched

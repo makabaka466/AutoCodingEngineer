@@ -25,6 +25,7 @@ class ChangeReportBuilderService:
         protected_logic: list[str],
         warnings: list[str],
         backup_id: str | None,
+        confirmation: dict[str, object] | None = None,
     ) -> ReportPaths:
         generated_at = datetime.now()
         reports_dir = self.output_root / "reports"
@@ -39,6 +40,7 @@ class ChangeReportBuilderService:
             "task": task.model_dump(mode="json"),
             "change_goal": change_goal,
             "mode": mode,
+            "confirmation": confirmation or {},
             "changed_files": changed_files,
             "operations_summary": operations_summary,
             "diff_summary": diff_summary,
@@ -58,6 +60,7 @@ class ChangeReportBuilderService:
                 protected_logic=protected_logic,
                 warnings=warnings,
                 backup_id=backup_id,
+                confirmation=confirmation or {},
             ),
             encoding="utf-8",
         )
@@ -74,19 +77,29 @@ class ChangeReportBuilderService:
         protected_logic: list[str],
         warnings: list[str],
         backup_id: str | None,
+        confirmation: dict[str, object],
     ) -> str:
         def render_list(items: list[str]) -> str:
-            return "\n".join(f"- {item}" for item in items) if items else "- None"
+            return "\n".join(f"- {item}" for item in items) if items else "- 无"
 
+        confirmation_lines = [
+            f"apply: {confirmation.get('apply', False)}",
+            f"yes: {confirmation.get('yes', False)}",
+            f"allow_protected: {confirmation.get('allow_protected', False)}",
+            f"confirm_token_used: {bool(confirmation.get('confirm_token'))}",
+        ]
         return (
-            "# Code Change Report\n\n"
-            f"## 1. Task\n{task.description}\n\n"
-            f"## 2. Change Goal\n{change_goal}\n\n"
-            f"## 3. Mode\n{mode}\n\n"
-            f"## 4. Changed Files\n{render_list(changed_files)}\n\n"
-            f"## 5. Patch Operations\n{render_list(operations_summary)}\n\n"
-            f"## 6. Diff Summary\n```\n{diff_summary}\n```\n\n"
-            f"## 7. Protected Logic\n{render_list(protected_logic)}\n\n"
-            f"## 8. Warnings\n{render_list(warnings)}\n\n"
-            f"## 9. Backup\n- {backup_id or 'None'}\n"
+            "# 代码修改报告\n\n"
+            f"## 1. 任务概述\n{task.description}\n\n"
+            f"## 2. 修改目标\n{change_goal}\n\n"
+            f"## 3. 修改模式\n{mode}\n\n"
+            f"## 4. 人工确认信息\n{render_list(confirmation_lines)}\n\n"
+            f"## 5. 修改文件列表\n{render_list(changed_files)}\n\n"
+            f"## 6. PatchOperation 明细\n{render_list(operations_summary)}\n\n"
+            f"## 7. Diff 摘要\n```\n{diff_summary}\n```\n\n"
+            f"## 8. Protected Rules 命中情况\n{render_list(protected_logic)}\n\n"
+            f"## 9. 风险与警告\n{render_list(warnings)}\n\n"
+            f"## 10. 备份位置\n- {backup_id or '无'}\n\n"
+            "## 11. 回滚建议\n- 如需回滚，请使用 backup manifest 恢复原文件。\n\n"
+            "## 12. 人工审查建议\n- 应在应用后人工复核 diff 是否越界。\n"
         )
