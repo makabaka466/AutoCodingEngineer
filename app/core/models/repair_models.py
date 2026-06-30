@@ -62,6 +62,10 @@ class RepairPlan(BaseModel):
     risk_level: str = "medium"
     should_apply_patch: bool = False
     should_run_tests_after_repair: bool = True
+    patch_generation_allowed: bool = False
+    patch_generation_block_reasons: list[str] = Field(default_factory=list)
+    expected_changed_files: list[str] = Field(default_factory=list)
+    expected_diff_line_limit: int = 80
     uncertainties: list[str] = Field(default_factory=list)
 
 
@@ -73,7 +77,10 @@ class RepairRoundResult(BaseModel):
     repair_plan: RepairPlan
     patch_plan_path: str | None = None
     patch_applied: bool = False
+    patch_apply_result_path: str | None = None
     change_report_path: str | None = None
+    diff_guard_passed: bool | None = None
+    diff_guard_errors: list[str] = Field(default_factory=list)
     test_report_path: str | None = None
     tests_passed: bool | None = None
     stopped_reason: str | None = None
@@ -93,6 +100,17 @@ class RepairLoopResult(BaseModel):
     final_summary: str
     report_markdown_path: str = ""
     report_json_path: str = ""
+    repair_applied: bool = False
+    tests_finally_passed: bool | None = None
+
+
+class RepairSafetyDecision(BaseModel):
+    """Structured safety decision for a repair round."""
+
+    allowed: bool
+    level: str
+    reasons: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ReportLoaderResult(BaseModel):

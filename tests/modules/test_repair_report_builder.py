@@ -41,12 +41,16 @@ def test_repair_report_builder_writes_markdown_and_json(tmp_path: Path):
         total_rounds=1,
         final_status="manual_required",
         final_summary="repair blocked in dry-run",
+        repair_applied=False,
+        tests_finally_passed=False,
         rounds=[
             RepairRoundResult(
                 round_no=1,
                 failure_analysis=analysis,
                 repair_plan=plan,
                 patch_applied=False,
+                diff_guard_passed=False,
+                diff_guard_errors=["guard failed"],
                 tests_passed=False,
                 stopped_reason="dry-run only",
             )
@@ -63,5 +67,6 @@ def test_repair_report_builder_writes_markdown_and_json(tmp_path: Path):
 
     assert "# Repair Loop Report" in markdown_text
     assert "repair blocked in dry-run" in markdown_text
+    assert "Diff Guard" in markdown_text
     assert payload["final_status"] == "manual_required"
     assert payload["rounds"][0]["repair_plan"]["goal"] == "repair lint failure"

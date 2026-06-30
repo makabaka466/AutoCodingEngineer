@@ -36,6 +36,9 @@ class RepairPlannerService:
         should_apply_patch = not blocked_reasons and self._is_patchable_category(
             failure_analysis.failure_categories
         )
+        patch_generation_allowed, patch_generation_block_reasons = (
+            self._resolve_patch_generation(failure_analysis, blocked_reasons)
+        )
         actions = self._build_actions(failure_analysis, should_apply_patch)
         plan = RepairPlan(
             round_no=round_no,
@@ -51,6 +54,9 @@ class RepairPlannerService:
             risk_level=self._resolve_risk_level(failure_analysis.failure_categories),
             should_apply_patch=should_apply_patch,
             should_run_tests_after_repair=should_apply_patch,
+            patch_generation_allowed=patch_generation_allowed,
+            patch_generation_block_reasons=patch_generation_block_reasons,
+            expected_changed_files=list(failure_analysis.related_files),
             uncertainties=list(failure_analysis.uncertainties),
         )
         return plan
@@ -64,6 +70,22 @@ class RepairPlannerService:
         if "build_failed" in categories:
             return "medium"
         return "high"
+
+    def _resolve_patch_generation(
+        self,
+        failure_analysis: FailureAnalysis,
+        blocked_reasons: list[str],
+    ) -> tuple[bool, list[str]]:
+        if blocked_reasons:
+            return False, list(blocked_reasons)
+        categories = set(failure_analysis.failure_categories)
+        if "lint_failed" in categories:
+            return True, []
+        if "build_failed" in categories:
+            return True, []
+        if "test_failed" in categories:
+            return False, ["test_failed defaults to manual patch review in MVP-04.5."]
+        return False, ["Patch generation is not allowed for the current failure category."]
 
     def _build_actions(
         self,

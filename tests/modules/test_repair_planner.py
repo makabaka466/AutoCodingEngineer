@@ -34,6 +34,8 @@ def test_repair_planner_generates_low_risk_lint_repair_plan():
     assert result.should_apply_patch is True
     assert result.candidate_files == ["app/demo.py"]
     assert result.actions[0].action_type == "patch"
+    assert result.patch_generation_allowed is True
+    assert result.expected_changed_files == ["app/demo.py"]
 
 
 def test_repair_planner_blocks_when_high_protected_file_is_in_scope():
@@ -95,3 +97,20 @@ def test_repair_planner_blocks_when_round_limit_is_reached():
 
     assert result.blocked is True
     assert any("max repair rounds" in item.lower() for item in result.blocked_reasons)
+
+
+def test_repair_planner_blocks_patch_generation_for_test_failures():
+    analysis = FailureAnalysis(
+        summary="test issue",
+        failure_categories=["test_failed"],
+        can_auto_repair=True,
+        related_files=["tests/test_demo.py"],
+    )
+
+    result = RepairPlannerService().build(
+        round_no=1,
+        failure_analysis=analysis,
+    )
+
+    assert result.patch_generation_allowed is False
+    assert any("test_failed" in item for item in result.patch_generation_block_reasons)

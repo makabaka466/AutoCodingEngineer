@@ -44,6 +44,10 @@ python -m ruff check .
 - `--repair-on-fail`
 - `--max-repair-rounds`
 - `--repair-dry-run`
+- `--repair-apply`
+- `--repair-yes`
+- `--repair-max-diff-lines`
+- `--repair-max-changed-files`
 - `--test-report`
 - `--change-report`
 - `--analysis-report`
@@ -113,6 +117,19 @@ python -m app.cli ^
   --max-repair-rounds 1
 ```
 
+To allow bounded low-risk repair execution, you must explicitly opt in:
+
+```bash
+python -m app.cli ^
+  --project-path "E:\learning\project\AutoCodingEngineer" ^
+  --mode repair-loop ^
+  --test-report "outputs/json/test-report-20260630-150000.json" ^
+  --change-report "outputs/json/change-report-20260630-145800.json" ^
+  --max-repair-rounds 1 ^
+  --repair-apply ^
+  --repair-yes
+```
+
 To trigger repair-loop automatically after a failed apply-change verification run:
 
 ```bash
@@ -124,8 +141,9 @@ python -m app.cli ^
   --yes ^
   --run-tests ^
   --repair-on-fail ^
-  --repair-dry-run ^
-  --max-repair-rounds 1
+  --max-repair-rounds 1 ^
+  --repair-apply ^
+  --repair-yes
 ```
 
 ## LLM Boundaries
@@ -136,6 +154,16 @@ Local LLM support is optional and disabled by default.
 - It does not modify code directly.
 - It does not generate executable shell commands.
 - It does not bypass patch validation, diff guard, protected rules, or test verification.
+
+## Repair Execution Boundaries
+
+Low-risk repair execution is intentionally conservative.
+
+- `--repair-dry-run` has higher priority than `--repair-apply`
+- without both `--repair-apply` and `--repair-yes`, repair-loop never writes files
+- `guard_blocked`, `command_not_found`, `timeout`, and `unknown_error` stay blocked
+- `high` and `blocked` protected files are never auto-repaired
+- `test_failed` remains manual by default in MVP-04.5
 
 ## Safe Test Command Whitelist
 

@@ -38,6 +38,10 @@ OLLAMA_BASE_URL_OPTION = typer.Option(None, "--ollama-base-url")
 REPAIR_ON_FAIL_OPTION = typer.Option(False, "--repair-on-fail")
 MAX_REPAIR_ROUNDS_OPTION = typer.Option(1, "--max-repair-rounds", min=1)
 REPAIR_DRY_RUN_OPTION = typer.Option(False, "--repair-dry-run")
+REPAIR_APPLY_OPTION = typer.Option(False, "--repair-apply")
+REPAIR_YES_OPTION = typer.Option(False, "--repair-yes")
+REPAIR_MAX_DIFF_LINES_OPTION = typer.Option(80, "--repair-max-diff-lines", min=1)
+REPAIR_MAX_CHANGED_FILES_OPTION = typer.Option(2, "--repair-max-changed-files", min=1)
 TEST_REPORT_OPTION = typer.Option(None, "--test-report")
 CHANGE_REPORT_OPTION = typer.Option(None, "--change-report")
 REPORT_ANALYSIS_OPTION = typer.Option(None, "--analysis-report")
@@ -75,6 +79,10 @@ def main(
     repair_on_fail: bool = REPAIR_ON_FAIL_OPTION,
     max_repair_rounds: int = MAX_REPAIR_ROUNDS_OPTION,
     repair_dry_run: bool = REPAIR_DRY_RUN_OPTION,
+    repair_apply: bool = REPAIR_APPLY_OPTION,
+    repair_yes: bool = REPAIR_YES_OPTION,
+    repair_max_diff_lines: int = REPAIR_MAX_DIFF_LINES_OPTION,
+    repair_max_changed_files: int = REPAIR_MAX_CHANGED_FILES_OPTION,
     test_report: Path | None = TEST_REPORT_OPTION,
     change_report: Path | None = CHANGE_REPORT_OPTION,
     analysis_report: Path | None = REPORT_ANALYSIS_OPTION,
@@ -140,6 +148,10 @@ def main(
             analysis_report_path=analysis_report,
             max_rounds=max_repair_rounds,
             repair_dry_run=repair_dry_run,
+            repair_apply=repair_apply,
+            repair_yes=repair_yes,
+            repair_max_changed_files=repair_max_changed_files,
+            repair_max_diff_lines=repair_max_diff_lines,
             llm_enabled=llm_enabled,
         )
         typer.echo("Repair loop completed.")
@@ -182,6 +194,10 @@ def main(
         repair_on_fail=repair_on_fail,
         max_repair_rounds=max_repair_rounds,
         repair_dry_run=repair_dry_run,
+        repair_apply=repair_apply,
+        repair_yes=repair_yes,
+        repair_max_changed_files=repair_max_changed_files,
+        repair_max_diff_lines=repair_max_diff_lines,
         llm_enabled=llm_enabled,
     )
     candidate_count = len(result.change_plan.candidate_files) if result.change_plan else 0

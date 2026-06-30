@@ -59,6 +59,10 @@ class ChangePipeline:
         repair_on_fail: bool = False,
         max_repair_rounds: int = 1,
         repair_dry_run: bool = True,
+        repair_apply: bool = False,
+        repair_yes: bool = False,
+        repair_max_changed_files: int = 2,
+        repair_max_diff_lines: int = 80,
         llm_enabled: bool = False,
     ) -> ChangePipelineResult:
         if analysis_json is not None:
@@ -186,6 +190,10 @@ class ChangePipeline:
                     change_report_path=change_report_paths.json_path,
                     max_rounds=max_repair_rounds,
                     repair_dry_run=repair_dry_run,
+                    repair_apply=repair_apply,
+                    repair_yes=repair_yes,
+                    repair_max_changed_files=repair_max_changed_files,
+                    repair_max_diff_lines=repair_max_diff_lines,
                     llm_enabled=llm_enabled,
                 )
 
