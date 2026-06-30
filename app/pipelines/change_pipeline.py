@@ -10,6 +10,7 @@ from app.modules.diff_guard.service import DiffGuardService
 from app.modules.patch_applier.service import PatchApplierService
 from app.modules.patch_generator.service import PatchGeneratorService
 from app.pipelines.analysis_pipeline import AnalysisPipeline
+from app.pipelines.test_pipeline import TestPipeline
 from app.tools.analysis_result_loader import load_analysis_pipeline_result
 
 
@@ -21,6 +22,7 @@ class ChangePipelineResult(BaseModel):
     patch_plan: object | None = None
     patch_apply_result: object | None = None
     change_report_paths: object | None = None
+    test_pipeline_result: object | None = None
 
 
 class ChangePipeline:
@@ -32,6 +34,7 @@ class ChangePipeline:
         self.patch_generator = PatchGeneratorService()
         self.diff_guard = DiffGuardService()
         self.change_report_builder = ChangeReportBuilderService()
+        self.test_pipeline = TestPipeline()
 
     def run(
         self,
@@ -46,6 +49,10 @@ class ChangePipeline:
         confirm_token: str = "",
         max_changed_files: int = 3,
         max_diff_lines: int = 120,
+        run_tests: bool = False,
+        skip_tests: bool = False,
+        test_timeout: int = 120,
+        test_commands: list[list[str]] | None = None,
     ) -> ChangePipelineResult:
         if analysis_json is not None:
             analysis_result = load_analysis_pipeline_result(analysis_json)
@@ -70,6 +77,7 @@ class ChangePipeline:
         patch_plan.protected_level = protected_level
         patch_apply_result = None
         change_report_paths = None
+        test_pipeline_result = None
 
         if mode == "apply-change" and apply_changes:
             patch_apply_result = PatchApplierService(project_path).apply(
@@ -88,6 +96,14 @@ class ChangePipeline:
                 max_diff_lines=max_diff_lines,
             )
             patch_apply_result.guard_result = guard_result
+
+            if run_tests and not skip_tests:
+                test_pipeline_result = self.test_pipeline.run(
+                    project_path=project_path,
+                    manual_commands=test_commands,
+                    timeout_seconds=test_timeout,
+                )
+
             change_report_paths = self.change_report_builder.build(
                 task=analysis_result.task,
                 change_goal=change_plan.change_goal,
@@ -107,6 +123,24 @@ class ChangePipeline:
                     "allow_protected": allow_protected,
                     "confirm_token": confirm_token,
                 },
+                test_summary={
+                    "ran": test_pipeline_result is not None,
+                    "passed": (
+                        test_pipeline_result.test_run_result.passed
+                        if test_pipeline_result is not None
+                        else None
+                    ),
+                    "markdown_path": (
+                        test_pipeline_result.report_markdown_path
+                        if test_pipeline_result is not None
+                        else None
+                    ),
+                    "json_path": (
+                        test_pipeline_result.report_json_path
+                        if test_pipeline_result is not None
+                        else None
+                    ),
+                },
             )
 
         return ChangePipelineResult(
@@ -115,4 +149,5 @@ class ChangePipeline:
             patch_plan=patch_plan,
             patch_apply_result=patch_apply_result,
             change_report_paths=change_report_paths,
+            test_pipeline_result=test_pipeline_result,
         )

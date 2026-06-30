@@ -26,6 +26,7 @@ class ChangeReportBuilderService:
         warnings: list[str],
         backup_id: str | None,
         confirmation: dict[str, object] | None = None,
+        test_summary: dict[str, object] | None = None,
     ) -> ReportPaths:
         generated_at = datetime.now()
         reports_dir = self.output_root / "reports"
@@ -47,6 +48,7 @@ class ChangeReportBuilderService:
             "protected_logic": protected_logic,
             "warnings": warnings,
             "backup_id": backup_id,
+            "test_summary": test_summary or {},
         }
         json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         markdown_path.write_text(
@@ -61,6 +63,7 @@ class ChangeReportBuilderService:
                 warnings=warnings,
                 backup_id=backup_id,
                 confirmation=confirmation or {},
+                test_summary=test_summary or {},
             ),
             encoding="utf-8",
         )
@@ -78,6 +81,7 @@ class ChangeReportBuilderService:
         warnings: list[str],
         backup_id: str | None,
         confirmation: dict[str, object],
+        test_summary: dict[str, object],
     ) -> str:
         def render_list(items: list[str]) -> str:
             return "\n".join(f"- {item}" for item in items) if items else "- 无"
@@ -87,6 +91,12 @@ class ChangeReportBuilderService:
             f"yes: {confirmation.get('yes', False)}",
             f"allow_protected: {confirmation.get('allow_protected', False)}",
             f"confirm_token_used: {bool(confirmation.get('confirm_token'))}",
+        ]
+        test_lines = [
+            f"ran: {test_summary.get('ran', False)}",
+            f"passed: {test_summary.get('passed', None)}",
+            f"markdown_path: {test_summary.get('markdown_path', '无')}",
+            f"json_path: {test_summary.get('json_path', '无')}",
         ]
         return (
             "# 代码修改报告\n\n"
@@ -99,7 +109,8 @@ class ChangeReportBuilderService:
             f"## 7. Diff 摘要\n```\n{diff_summary}\n```\n\n"
             f"## 8. Protected Rules 命中情况\n{render_list(protected_logic)}\n\n"
             f"## 9. 风险与警告\n{render_list(warnings)}\n\n"
-            f"## 10. 备份位置\n- {backup_id or '无'}\n\n"
-            "## 11. 回滚建议\n- 如需回滚，请使用 backup manifest 恢复原文件。\n\n"
-            "## 12. 人工审查建议\n- 应在应用后人工复核 diff 是否越界。\n"
+            f"## 10. 测试验证结果\n{render_list(test_lines)}\n\n"
+            f"## 11. 备份位置\n- {backup_id or '无'}\n\n"
+            "## 12. 回滚建议\n- 如需回滚，请使用 backup manifest 恢复原文件。\n\n"
+            "## 13. 人工审查建议\n- 应在应用后人工复核 diff 是否越界。\n"
         )

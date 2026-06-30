@@ -1,6 +1,6 @@
 # AutoCodingEngineer
 
-`AutoCodingEngineer` 是一个面向本地代码仓库的任务分析 CLI。它读取任务描述和项目路径，扫描仓库、定位相关文件，并输出结构化 JSON 与 Markdown 分析报告。
+`AutoCodingEngineer` 是一个面向本地代码仓库的任务分析 CLI。它读取任务描述和项目路径，扫描仓库、定位相关文件，生成结构化分析报告，并支持受控代码修改后的自动测试验证与证据留存。
 
 ## Tech Stack
 
@@ -43,7 +43,7 @@ python -m app.cli ^
 - `--output-dir outputs`
 - `--include-snippets`
 - `--no-snippets`
-- `--mode analyze | plan-change | apply-change`
+- `--mode analyze | plan-change | apply-change | test`
 - `--analysis-json outputs/json/task-analysis-*.json`
 - `--dry-run`
 - `--apply`
@@ -52,6 +52,10 @@ python -m app.cli ^
 - `--confirm-token`
 - `--max-changed-files`
 - `--max-diff-lines`
+- `--run-tests`
+- `--skip-tests`
+- `--test-timeout`
+- `--test-command`
 
 示例：
 
@@ -119,3 +123,76 @@ python -m app.cli ^
   --allow-protected ^
   --confirm-token "YES_APPLY_PROTECTED"
 ```
+
+## Test Verification Usage
+
+独立执行测试验证：
+
+```bash
+python -m app.cli ^
+  --project-path "E:\learning\project\AutoCodingEngineer" ^
+  --mode test
+```
+
+应用修改后自动执行测试：
+
+```bash
+python -m app.cli ^
+  --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
+  --task "修复上传接口中 IOT 表成功但 testMod 表缺失的问题" ^
+  --mode apply-change ^
+  --apply ^
+  --yes ^
+  --run-tests
+```
+
+手动指定测试命令：
+
+```bash
+python -m app.cli ^
+  --project-path "E:\learning\project\AutoCodingEngineer" ^
+  --mode test ^
+  --test-command "python -m pytest -v"
+```
+
+指定测试超时：
+
+```bash
+python -m app.cli ^
+  --project-path "E:\learning\project\AutoCodingEngineer" ^
+  --mode test ^
+  --test-timeout 180
+```
+
+## Safe Test Command Whitelist
+
+当前版本默认仅允许以下安全命令族进入执行阶段：
+
+- `python -m pytest -v`
+- `python -m ruff check .`
+- `dotnet build`
+- `dotnet test`
+- `npm test`
+- `npm run lint`
+- `npm run typecheck`
+
+以下类型命令会被拒绝：
+
+- 链式或带管道命令，如 `&&`、`||`、`|`、`;`、重定向
+- 发布、部署、迁移、删库删表类命令
+- 指向项目目录外脚本的命令
+
+## Test Outputs
+
+测试验证会生成以下产物：
+
+- `outputs/reports/test-report-时间戳.md`
+- `outputs/json/test-report-时间戳.json`
+- `outputs/test-logs/时间戳/`
+
+当使用 `apply-change --run-tests` 时，change report 也会记录：
+
+- 是否执行了测试
+- 测试是否通过
+- test report Markdown 路径
+- test report JSON 路径

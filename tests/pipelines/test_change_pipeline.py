@@ -1,3 +1,5 @@
+import shutil
+
 from app.pipelines.change_pipeline import ChangePipeline
 
 
@@ -29,3 +31,31 @@ def test_change_pipeline_can_apply_with_explicit_flag(sample_repo_path):
     )
 
     assert result.patch_apply_result is not None
+
+
+def test_change_pipeline_can_run_tests_after_apply(sample_repo_path, tmp_path):
+    project_copy = tmp_path / "repo"
+    test_file = project_copy / "tests" / "test_demo.py"
+    shutil.copytree(sample_repo_path, project_copy)
+    (project_copy / "pyproject.toml").write_text(
+        "[project]\nname='demo'\n[project.optional-dependencies]\ndev=['pytest']\n",
+        encoding="utf-8",
+    )
+    (project_copy / "tests").mkdir()
+    test_file.write_text("def test_demo():\n    assert True\n", encoding="utf-8")
+
+    pipeline = ChangePipeline()
+    result = pipeline.run(
+        project_path=project_copy,
+        task_description="修复上传接口中 IOT 表成功但 testMod 表缺失的问题",
+        mode="apply-change",
+        dry_run=False,
+        apply_changes=True,
+        yes=True,
+        run_tests=True,
+        test_timeout=30,
+    )
+
+    assert result.patch_apply_result is not None
+    assert result.test_pipeline_result is not None
+    assert result.change_report_paths is not None
