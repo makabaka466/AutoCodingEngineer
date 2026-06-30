@@ -9,7 +9,8 @@ def test_file_ranker_prioritizes_matching_upload_files(tmp_path: Path):
     upload_path = tmp_path / "src" / "upload_service.py"
     upload_path.parent.mkdir()
     upload_path.write_text(
-        "def upload_microphone_test_result():\n    return 'iot testmod'\n",
+        "def upload_microphone_test_result():\n"
+        "    return 'iot testmod'\n",
         encoding="utf-8",
     )
     other_path = tmp_path / "src" / "report_builder.py"
@@ -36,3 +37,7 @@ def test_file_ranker_prioritizes_matching_upload_files(tmp_path: Path):
     assert ranked[0].path.endswith("upload_service.py")
     assert ranked[0].score > ranked[1].score
     assert "upload" in ranked[0].reason.lower()
+    assert ranked[0].matched_keywords
+    assert ranked[0].matched_lines
+    assert ranked[0].matched_lines[0].line_no >= 1
+    assert ranked[0].match_type

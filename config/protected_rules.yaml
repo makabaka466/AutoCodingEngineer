@@ -1,0 +1,22 @@
+protected_rules:
+  - name: "API compatibility"
+    description: "Avoid changing request or response contracts and route bindings casually."
+    patterns:
+      - "**/*Controller.cs"
+      - "Controllers/**/*.cs"
+      - "**/*controller.py"
+      - "controllers/**/*.py"
+
+  - name: "Production configuration"
+    description: "Production configuration files need explicit human review."
+    patterns:
+      - "appsettings.Production.json"
+      - "web.config"
+
+  - name: "Secret material"
+    description: "Secrets and key material should never be modified automatically."
+    patterns:
+      - ".env"
+      - "*.pem"
+      - "*.key"
+      - "*.pfx"

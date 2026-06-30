@@ -17,6 +17,8 @@ def test_scope_analyzer_produces_allowed_and_forbidden_changes(tmp_path: Path):
             score=0.95,
             reason="keyword hit",
             matched_keywords=["upload"],
+            matched_lines=[],
+            match_type=["filename"],
             file_type=".py",
         )
     ]
@@ -26,4 +28,5 @@ def test_scope_analyzer_produces_allowed_and_forbidden_changes(tmp_path: Path):
 
     assert scope.allowed_changes
     assert scope.forbidden_changes
+    assert scope.protected_logic
     assert scope.regression_test_suggestions

@@ -11,5 +11,7 @@ def test_analysis_pipeline_runs_end_to_end(sample_repo_path: Path):
     )
 
     assert result.analysis.task_type == "bug_fix"
+    assert result.analysis.task_type_reason
     assert result.analysis.related_files
+    assert result.analysis.related_files[0].matched_lines
     assert result.report_paths.json_path.exists()

@@ -16,6 +16,8 @@ def test_task_analyzer_marks_upload_issue_as_bug_fix(tmp_path: Path):
             score=0.95,
             reason="keyword hit",
             matched_keywords=["upload"],
+            matched_lines=[],
+            match_type=["filename"],
             file_type=".py",
         )
     ]
@@ -23,5 +25,7 @@ def test_task_analyzer_marks_upload_issue_as_bug_fix(tmp_path: Path):
     analysis = TaskAnalyzerService().analyze(task, ranked_files)
 
     assert analysis.task_type == "bug_fix"
+    assert analysis.task_type_reason
     assert analysis.risk_level in {"medium", "high"}
+    assert analysis.risk_reasons
     assert analysis.solution_plan

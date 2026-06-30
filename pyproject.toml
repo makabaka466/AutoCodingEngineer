@@ -12,6 +12,7 @@ dependencies = [
   "typer>=0.16.0,<1.0.0",
   "pydantic>=2.8.0,<3.0.0",
   "pydantic-settings>=2.3.0,<3.0.0",
+  "PyYAML>=6.0.2,<7.0.0",
 ]
 
 [project.optional-dependencies]
