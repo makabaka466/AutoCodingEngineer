@@ -46,43 +46,63 @@ class ReportBuilderService:
         return ReportPaths(json_path=json_path, markdown_path=markdown_path)
 
     def _render_markdown(self, report: FinalReport) -> str:
+        def render_list(items: list[str]) -> str:
+            return "\n".join(f"- {item}" for item in items) if items else "- none"
+
         file_sections = []
         for ranked_file in report.analysis.related_files[:10]:
             snippets = "\n".join(
                 f"  - L{line.line_no}: {line.text}" for line in ranked_file.matched_lines[:3]
-            ) or "  - 无关键代码片段"
-            keywords = ", ".join(ranked_file.matched_keywords) or "无"
+            ) or "  - no snippets"
+            keywords = ", ".join(ranked_file.matched_keywords) or "none"
             file_sections.append(
                 f"### {ranked_file.path}\n"
-                f"- 相关性评分：{ranked_file.score}\n"
-                f"- 命中原因：{ranked_file.reason}\n"
-                f"- 命中关键词：{keywords}\n"
-                f"- 关键代码片段：\n{snippets}"
+                f"- score: {ranked_file.score}\n"
+                f"- reason: {ranked_file.reason}\n"
+                f"- keywords: {keywords}\n"
+                f"- snippets:\n{snippets}"
             )
 
-        def render_list(items: list[str]) -> str:
-            return "\n".join(f"- {item}" for item in items) if items else "- 无"
+        llm_section = "LLM analysis disabled; report uses rule-based analysis only."
+        if report.analysis.llm_analysis is not None:
+            llm = report.analysis.llm_analysis
+            llm_section = (
+                f"- enabled: {llm.enabled}\n"
+                f"- provider: {llm.provider}\n"
+                f"- model: {llm.model}\n"
+                f"- success: {llm.success}\n"
+                f"- summary: {llm.summary or 'none'}\n"
+                f"- task_type: {llm.task_type or 'none'}\n"
+                f"- risks: {', '.join(llm.risks) or 'none'}\n"
+                f"- uncertainties: {', '.join(llm.uncertainties) or 'none'}\n"
+                f"- error_message: {llm.error_message or 'none'}"
+            )
 
         return (
-            "# 任务分析报告\n\n"
-            f"## 1. 任务概述\n{report.task.description}\n\n"
-            f"## 2. 任务类型与判断依据\n- 类型：{report.analysis.task_type}\n"
-            f"- 依据：{report.analysis.task_type_reason}\n\n"
-            f"## 3. 项目结构摘要\n{report.project_summary.structure_summary}\n\n"
-            f"## 4. 相关文件排序\n{chr(10).join(file_sections)}\n\n"
-            f"## 5. 可能原因分析\n{render_list(report.analysis.possible_root_causes)}\n\n"
-            f"## 6. 建议解决方案\n{render_list(report.analysis.solution_plan)}\n\n"
-            f"## 7. 允许修改范围\n{render_list(report.scope_control.allowed_changes)}\n\n"
-            f"## 8. 禁止修改范围\n{render_list(report.scope_control.forbidden_changes)}\n\n"
-            f"## 9. 核心逻辑保护提醒\n{render_list(report.scope_control.protected_logic)}\n\n"
-            f"## 10. 影响范围\n{render_list(report.scope_control.affected_scope)}\n\n"
-            f"## 11. 兼容性要求\n{render_list(report.scope_control.compatibility_requirements)}\n\n"
-            f"## 12. 所需资源\n{render_list(report.analysis.required_resources)}\n\n"
-            f"## 13. 风险等级与原因\n- 等级：{report.analysis.risk_level}\n"
+            "# Task Analysis Report\n\n"
+            f"## 1. Task Summary\n{report.task.description}\n\n"
+            "## 2. Task Type\n"
+            f"- type: {report.analysis.task_type}\n"
+            f"- reason: {report.analysis.task_type_reason}\n\n"
+            f"## 3. Project Summary\n{report.project_summary.structure_summary}\n\n"
+            f"## 4. Related Files\n{chr(10).join(file_sections)}\n\n"
+            f"## 5. Possible Root Causes\n{render_list(report.analysis.possible_root_causes)}\n\n"
+            f"## 6. Suggested Solution Plan\n{render_list(report.analysis.solution_plan)}\n\n"
+            f"## 7. Allowed Changes\n{render_list(report.scope_control.allowed_changes)}\n\n"
+            f"## 8. Forbidden Changes\n{render_list(report.scope_control.forbidden_changes)}\n\n"
+            f"## 9. Protected Logic\n{render_list(report.scope_control.protected_logic)}\n\n"
+            f"## 10. Affected Scope\n{render_list(report.scope_control.affected_scope)}\n\n"
+            f"## 11. Compatibility Requirements\n"
+            f"{render_list(report.scope_control.compatibility_requirements)}\n\n"
+            f"## 12. Required Resources\n{render_list(report.analysis.required_resources)}\n\n"
+            "## 13. Risk Level\n"
+            f"- level: {report.analysis.risk_level}\n"
             f"{render_list(report.analysis.risk_reasons)}\n\n"
-            f"## 14. 测试建议\n{render_list(report.scope_control.test_suggestions)}\n\n"
-            f"## 15. 回归测试建议\n"
+            f"## 14. Test Suggestions\n{render_list(report.scope_control.test_suggestions)}\n\n"
+            "## 15. Regression Test Suggestions\n"
             f"{render_list(report.scope_control.regression_test_suggestions)}\n\n"
-            f"## 16. 不确定事项\n{render_list(report.analysis.uncertainties)}\n\n"
-            "## 17. 下一步建议\n- 根据 Top 相关文件继续人工确认真实入口与边界。\n"
+            f"## 16. Uncertainties\n{render_list(report.analysis.uncertainties)}\n\n"
+            f"## 17. LLM Analysis\n{llm_section}\n\n"
+            "## 18. Next Steps\n"
+            "- Review the highest-ranked files and confirm final change boundaries.\n"
         )

@@ -39,6 +39,7 @@ def test_test_report_builder_writes_markdown_and_json(tmp_path: Path):
                 duration_seconds=1.23,
                 stdout_path=str(tmp_path / "stdout.log"),
                 stderr_path=str(tmp_path / "stderr.log"),
+                log_index_path=str(tmp_path / "index.json"),
                 stdout_preview="1 passed",
             )
         ],
@@ -54,3 +55,5 @@ def test_test_report_builder_writes_markdown_and_json(tmp_path: Path):
     assert Path(report_paths.report_json_path).exists()
     payload = json.loads(Path(report_paths.report_json_path).read_text(encoding="utf-8"))
     assert payload["test_run_result"]["passed"] is True
+    assert payload["ci_summary"]["passed"] is True
+    assert payload["ci_summary"]["log_index_path"] == str(tmp_path / "index.json")

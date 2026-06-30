@@ -20,8 +20,8 @@ def test_report_builder_writes_json_and_markdown(
     markdown_text = result.markdown_path.read_text(encoding="utf-8")
     json_text = result.json_path.read_text(encoding="utf-8")
 
-    assert "任务类型与判断依据" in markdown_text
-    assert "关键代码片段" in markdown_text
-    assert "不确定事项" in markdown_text
+    assert "# Task Analysis Report" in markdown_text
+    assert "## 2. Task Type" in markdown_text
+    assert "## 16. Uncertainties" in markdown_text
     assert "task_type_reason" in json_text
     assert "risk_reasons" in json_text

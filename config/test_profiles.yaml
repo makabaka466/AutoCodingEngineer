@@ -1,0 +1,50 @@
+test_profiles:
+  python:
+    commands:
+      required:
+        - name: pytest
+          command: ["python", "-m", "pytest", "-v"]
+          timeout_seconds: 120
+          reason: "Python 项目默认运行 pytest"
+      optional:
+        - name: ruff
+          command: ["python", "-m", "ruff", "check", "."]
+          timeout_seconds: 120
+          reason: "Python 项目检测到配置后运行 ruff"
+
+  dotnet:
+    commands:
+      required:
+        - name: dotnet-build
+          command: ["dotnet", "build"]
+          timeout_seconds: 180
+          reason: ".NET 项目默认运行 dotnet build"
+      optional:
+        - name: dotnet-test
+          command: ["dotnet", "test"]
+          timeout_seconds: 240
+          reason: "存在测试项目时运行 dotnet test"
+
+  node:
+    commands:
+      required:
+        - name: npm-test
+          command: ["npm", "test"]
+          timeout_seconds: 180
+          reason: "Node 项目存在 test script 时运行 npm test"
+      optional:
+        - name: npm-lint
+          command: ["npm", "run", "lint"]
+          timeout_seconds: 120
+          reason: "Node 项目存在 lint script 时运行 npm run lint"
+        - name: npm-typecheck
+          command: ["npm", "run", "typecheck"]
+          timeout_seconds: 120
+          reason: "Node 项目存在 typecheck script 时运行 npm run typecheck"
+
+  sql:
+    commands:
+      required: []
+      optional: []
+    warnings:
+      - "SQL 项目当前阶段不连接数据库，只做静态风险提示"

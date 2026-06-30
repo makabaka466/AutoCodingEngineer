@@ -97,6 +97,8 @@ class ChangeReportBuilderService:
             f"passed: {test_summary.get('passed', None)}",
             f"markdown_path: {test_summary.get('markdown_path', '无')}",
             f"json_path: {test_summary.get('json_path', '无')}",
+            f"log_index_path: {test_summary.get('log_index_path', '无')}",
+            f"failure_categories: {test_summary.get('failure_categories', [])}",
         ]
         return (
             "# 代码修改报告\n\n"

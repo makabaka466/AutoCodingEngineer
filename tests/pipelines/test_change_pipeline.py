@@ -59,3 +59,5 @@ def test_change_pipeline_can_run_tests_after_apply(sample_repo_path, tmp_path):
     assert result.patch_apply_result is not None
     assert result.test_pipeline_result is not None
     assert result.change_report_paths is not None
+    change_report_json = result.change_report_paths.json_path.read_text(encoding="utf-8")
+    assert "test_summary" in change_report_json

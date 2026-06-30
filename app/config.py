@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     context_lines: int = 5
     include_snippets: bool = True
     protected_rules_path: Path = Path("config/protected_rules.yaml")
+    llm_enabled: bool = False
+    llm_provider: str = "ollama"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "deepseek-r1:8b"
+    llm_timeout_seconds: int = 60
     model_config = SettingsConfigDict(
         env_prefix="AUTO_TASK_AGENT_",
         env_file=".env",

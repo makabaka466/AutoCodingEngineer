@@ -15,3 +15,14 @@ def test_analysis_pipeline_runs_end_to_end(sample_repo_path: Path):
     assert result.analysis.related_files
     assert result.analysis.related_files[0].matched_lines
     assert result.report_paths.json_path.exists()
+
+
+def test_analysis_pipeline_runs_without_llm_by_default(sample_repo_path: Path):
+    pipeline = AnalysisPipeline()
+
+    result = pipeline.run(
+        description="优化上传接口事务一致性问题",
+        project_path=sample_repo_path,
+    )
+
+    assert result.analysis.llm_analysis is None

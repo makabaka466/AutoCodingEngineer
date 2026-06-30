@@ -61,3 +61,32 @@ def test_test_planner_validates_manual_test_command(tmp_path: Path):
     )
 
     assert plan.commands[0].command == ["python", "-m", "pytest", "-v"]
+
+
+def test_test_planner_recommends_python_checks_from_changed_files(tmp_path: Path):
+    project_types = [ProjectType(language="python", framework="pytest", confidence=0.95)]
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
+
+    plan = TestPlannerService().build(
+        project_path=tmp_path,
+        project_types=project_types,
+        changed_files=["src/demo.py"],
+    )
+
+    commands = [item.command for item in plan.commands]
+    assert ["python", "-m", "pytest", "-v"] in commands
+    assert ["python", "-m", "ruff", "check", "."] in commands
+
+
+def test_test_planner_marks_doc_only_commands_optional(tmp_path: Path):
+    project_types = [ProjectType(language="python", framework="pytest", confidence=0.95)]
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
+
+    plan = TestPlannerService().build(
+        project_path=tmp_path,
+        project_types=project_types,
+        changed_files=["README.md", "docs/guide.md"],
+    )
+
+    assert plan.commands
+    assert all(command.required is False for command in plan.commands)

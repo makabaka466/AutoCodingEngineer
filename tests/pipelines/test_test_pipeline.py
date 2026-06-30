@@ -18,3 +18,5 @@ def test_test_pipeline_runs_end_to_end(tmp_path: Path):
     assert result.test_run_result.passed is True
     assert Path(result.report_markdown_path).exists()
     assert Path(result.report_json_path).exists()
+    payload = Path(result.report_json_path).read_text(encoding="utf-8")
+    assert "ci_summary" in payload

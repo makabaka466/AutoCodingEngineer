@@ -23,6 +23,7 @@ def test_test_runner_fails_when_required_command_fails(tmp_path: Path):
 
     assert result.passed is False
     assert result.failed_commands == 1
+    assert result.results[0].failure_category == "lint_failed"
 
 
 def test_test_runner_records_warning_for_optional_failure(tmp_path: Path):

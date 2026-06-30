@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, Field
 
+from app.core.models.llm_models import LLMAnalysisResult
 from app.core.models.ranked_file import RankedFile
 
 
@@ -18,6 +19,7 @@ class AnalysisResult(BaseModel):
     risk_level: str
     risk_reasons: list[str] = Field(default_factory=list)
     uncertainties: list[str] = Field(default_factory=list)
+    llm_analysis: LLMAnalysisResult | None = None
 
 
 class ScopeControl(BaseModel):

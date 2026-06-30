@@ -140,6 +140,29 @@ class ChangePipeline:
                         if test_pipeline_result is not None
                         else None
                     ),
+                    "log_index_path": (
+                        next(
+                            (
+                                item.log_index_path
+                                for item in test_pipeline_result.test_run_result.results
+                                if item.log_index_path
+                            ),
+                            None,
+                        )
+                        if test_pipeline_result is not None
+                        else None
+                    ),
+                    "failure_categories": (
+                        sorted(
+                            {
+                                item.failure_category
+                                for item in test_pipeline_result.test_run_result.results
+                                if item.failure_category is not None
+                            }
+                        )
+                        if test_pipeline_result is not None
+                        else []
+                    ),
                 },
             )
 

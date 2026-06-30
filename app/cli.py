@@ -30,6 +30,10 @@ RUN_TESTS_OPTION = typer.Option(False, "--run-tests")
 SKIP_TESTS_OPTION = typer.Option(False, "--skip-tests")
 TEST_TIMEOUT_OPTION = typer.Option(120, "--test-timeout", min=1)
 TEST_COMMAND_OPTION = typer.Option([], "--test-command")
+LLM_OPTION = typer.Option(False, "--llm")
+NO_LLM_OPTION = typer.Option(False, "--no-llm")
+OLLAMA_MODEL_OPTION = typer.Option(None, "--ollama-model")
+OLLAMA_BASE_URL_OPTION = typer.Option(None, "--ollama-base-url")
 
 
 def _parse_test_commands(raw_commands: list[str]) -> list[list[str]]:
@@ -57,6 +61,10 @@ def main(
     skip_tests: bool = SKIP_TESTS_OPTION,
     test_timeout: int = TEST_TIMEOUT_OPTION,
     test_command: list[str] = TEST_COMMAND_OPTION,
+    llm: bool = LLM_OPTION,
+    no_llm: bool = NO_LLM_OPTION,
+    ollama_model: str | None = OLLAMA_MODEL_OPTION,
+    ollama_base_url: str | None = OLLAMA_BASE_URL_OPTION,
 ) -> None:
     """Run the requested workflow and print output file paths."""
     settings = get_settings()
@@ -67,12 +75,25 @@ def main(
     if output_dir is not None:
         settings.output_dir = output_dir
     settings.include_snippets = include_snippets
+    if ollama_model is not None:
+        settings.ollama_model = ollama_model
+    if ollama_base_url is not None:
+        settings.ollama_base_url = ollama_base_url
     manual_test_commands = _parse_test_commands(test_command)
+    llm_enabled = settings.llm_enabled
+    if llm:
+        llm_enabled = True
+    if no_llm:
+        llm_enabled = False
 
     if mode == "analyze":
         if not task:
             raise typer.BadParameter("分析模式必须提供 --task")
-        result = AnalysisPipeline().run(description=task, project_path=project_path)
+        result = AnalysisPipeline().run(
+            description=task,
+            project_path=project_path,
+            llm_enabled=llm_enabled,
+        )
         typer.echo("分析完成：")
         typer.echo(f"Markdown 报告：{result.report_paths.markdown_path}")
         typer.echo(f"JSON 结果：{result.report_paths.json_path}")
