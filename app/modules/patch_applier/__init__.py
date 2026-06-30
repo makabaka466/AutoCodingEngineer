@@ -1,0 +1,1 @@
+"""Patch applier module."""

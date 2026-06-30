@@ -1,0 +1,98 @@
+"""Controlled change pipeline."""
+
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from app.modules.change_planner.service import ChangePlannerService
+from app.modules.change_report_builder.service import ChangeReportBuilderService
+from app.modules.diff_guard.service import DiffGuardService
+from app.modules.patch_applier.service import PatchApplierService
+from app.modules.patch_generator.service import PatchGeneratorService
+from app.pipelines.analysis_pipeline import AnalysisPipeline
+from app.tools.analysis_result_loader import load_analysis_pipeline_result
+
+
+class ChangePipelineResult(BaseModel):
+    """Output of the controlled change pipeline."""
+
+    analysis_result: object | None = None
+    change_plan: object | None = None
+    patch_plan: object | None = None
+    patch_apply_result: object | None = None
+    change_report_paths: object | None = None
+
+
+class ChangePipeline:
+    """Build change plans from analysis output."""
+
+    def __init__(self) -> None:
+        self.analysis_pipeline = AnalysisPipeline()
+        self.change_planner = ChangePlannerService()
+        self.patch_generator = PatchGeneratorService()
+        self.diff_guard = DiffGuardService()
+        self.change_report_builder = ChangeReportBuilderService()
+
+    def run(
+        self,
+        project_path: Path,
+        task_description: str,
+        mode: str,
+        dry_run: bool,
+        apply_changes: bool,
+        analysis_json: Path | None = None,
+    ) -> ChangePipelineResult:
+        if analysis_json is not None:
+            analysis_result = load_analysis_pipeline_result(analysis_json)
+        else:
+            analysis_result = self.analysis_pipeline.run(
+                description=task_description,
+                project_path=project_path,
+            )
+
+        change_plan = self.change_planner.build(
+            task=analysis_result.task,
+            analysis=analysis_result.analysis,
+            scope_control=analysis_result.scope_control,
+        )
+        patch_plan = self.patch_generator.build(change_plan=change_plan, dry_run=dry_run)
+        patch_apply_result = None
+        change_report_paths = None
+
+        if mode == "apply-change" and apply_changes:
+            patch_apply_result = PatchApplierService(project_path).apply(
+                patch_plan,
+                apply_changes=True,
+            )
+            relative_files = [
+                Path(file_path).relative_to(project_path.resolve()).as_posix()
+                for file_path in patch_apply_result.changed_files
+            ]
+            guard_result = self.diff_guard.evaluate(
+                change_plan=change_plan,
+                changed_files=relative_files,
+                diff_text=patch_apply_result.diff_summary,
+            )
+            patch_apply_result.guard_result = guard_result
+            change_report_paths = self.change_report_builder.build(
+                task=analysis_result.task,
+                change_goal=change_plan.change_goal,
+                mode=mode,
+                changed_files=patch_apply_result.changed_files,
+                operations_summary=[
+                    f"{operation.operation_type}: {operation.file_path}"
+                    for operation in patch_plan.operations
+                ],
+                diff_summary=patch_apply_result.diff_summary,
+                protected_logic=change_plan.protected_logic,
+                warnings=guard_result.warnings + guard_result.errors,
+                backup_id=patch_apply_result.backup_id,
+            )
+
+        return ChangePipelineResult(
+            analysis_result=analysis_result,
+            change_plan=change_plan,
+            patch_plan=patch_plan,
+            patch_apply_result=patch_apply_result,
+            change_report_paths=change_report_paths,
+        )

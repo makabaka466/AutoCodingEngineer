@@ -1,0 +1,1 @@
+"""Diff guard module."""
