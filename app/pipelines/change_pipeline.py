@@ -10,6 +10,7 @@ from app.modules.diff_guard.service import DiffGuardService
 from app.modules.patch_applier.service import PatchApplierService
 from app.modules.patch_generator.service import PatchGeneratorService
 from app.pipelines.analysis_pipeline import AnalysisPipeline
+from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
 from app.pipelines.test_pipeline import TestPipeline
 from app.tools.analysis_result_loader import load_analysis_pipeline_result
 
@@ -23,6 +24,7 @@ class ChangePipelineResult(BaseModel):
     patch_apply_result: object | None = None
     change_report_paths: object | None = None
     test_pipeline_result: object | None = None
+    repair_loop_result: object | None = None
 
 
 class ChangePipeline:
@@ -35,6 +37,7 @@ class ChangePipeline:
         self.diff_guard = DiffGuardService()
         self.change_report_builder = ChangeReportBuilderService()
         self.test_pipeline = TestPipeline()
+        self.repair_loop_pipeline = RepairLoopPipeline()
 
     def run(
         self,
@@ -53,6 +56,10 @@ class ChangePipeline:
         skip_tests: bool = False,
         test_timeout: int = 120,
         test_commands: list[list[str]] | None = None,
+        repair_on_fail: bool = False,
+        max_repair_rounds: int = 1,
+        repair_dry_run: bool = True,
+        llm_enabled: bool = False,
     ) -> ChangePipelineResult:
         if analysis_json is not None:
             analysis_result = load_analysis_pipeline_result(analysis_json)
@@ -78,6 +85,7 @@ class ChangePipeline:
         patch_apply_result = None
         change_report_paths = None
         test_pipeline_result = None
+        repair_loop_result = None
 
         if mode == "apply-change" and apply_changes:
             patch_apply_result = PatchApplierService(project_path).apply(
@@ -166,6 +174,21 @@ class ChangePipeline:
                 },
             )
 
+            if (
+                repair_on_fail
+                and test_pipeline_result is not None
+                and not test_pipeline_result.test_run_result.passed
+                and change_report_paths is not None
+            ):
+                repair_loop_result = self.repair_loop_pipeline.run(
+                    project_path=project_path,
+                    test_report_path=Path(test_pipeline_result.report_json_path),
+                    change_report_path=change_report_paths.json_path,
+                    max_rounds=max_repair_rounds,
+                    repair_dry_run=repair_dry_run,
+                    llm_enabled=llm_enabled,
+                )
+
         return ChangePipelineResult(
             analysis_result=analysis_result,
             change_plan=change_plan,
@@ -173,4 +196,5 @@ class ChangePipeline:
             patch_apply_result=patch_apply_result,
             change_report_paths=change_report_paths,
             test_pipeline_result=test_pipeline_result,
+            repair_loop_result=repair_loop_result,
         )

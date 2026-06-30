@@ -8,6 +8,7 @@ import typer
 from app.config import get_settings
 from app.pipelines.analysis_pipeline import AnalysisPipeline
 from app.pipelines.change_pipeline import ChangePipeline
+from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
 from app.pipelines.test_pipeline import TestPipeline
 
 app = typer.Typer(help="Analyze local repositories and generate structured task reports.")
@@ -34,6 +35,12 @@ LLM_OPTION = typer.Option(False, "--llm")
 NO_LLM_OPTION = typer.Option(False, "--no-llm")
 OLLAMA_MODEL_OPTION = typer.Option(None, "--ollama-model")
 OLLAMA_BASE_URL_OPTION = typer.Option(None, "--ollama-base-url")
+REPAIR_ON_FAIL_OPTION = typer.Option(False, "--repair-on-fail")
+MAX_REPAIR_ROUNDS_OPTION = typer.Option(1, "--max-repair-rounds", min=1)
+REPAIR_DRY_RUN_OPTION = typer.Option(False, "--repair-dry-run")
+TEST_REPORT_OPTION = typer.Option(None, "--test-report")
+CHANGE_REPORT_OPTION = typer.Option(None, "--change-report")
+REPORT_ANALYSIS_OPTION = typer.Option(None, "--analysis-report")
 
 
 def _parse_test_commands(raw_commands: list[str]) -> list[list[str]]:
@@ -65,6 +72,12 @@ def main(
     no_llm: bool = NO_LLM_OPTION,
     ollama_model: str | None = OLLAMA_MODEL_OPTION,
     ollama_base_url: str | None = OLLAMA_BASE_URL_OPTION,
+    repair_on_fail: bool = REPAIR_ON_FAIL_OPTION,
+    max_repair_rounds: int = MAX_REPAIR_ROUNDS_OPTION,
+    repair_dry_run: bool = REPAIR_DRY_RUN_OPTION,
+    test_report: Path | None = TEST_REPORT_OPTION,
+    change_report: Path | None = CHANGE_REPORT_OPTION,
+    analysis_report: Path | None = REPORT_ANALYSIS_OPTION,
 ) -> None:
     """Run the requested workflow and print output file paths."""
     settings = get_settings()
@@ -88,15 +101,15 @@ def main(
 
     if mode == "analyze":
         if not task:
-            raise typer.BadParameter("分析模式必须提供 --task")
+            raise typer.BadParameter("analyze mode requires --task")
         result = AnalysisPipeline().run(
             description=task,
             project_path=project_path,
             llm_enabled=llm_enabled,
         )
-        typer.echo("分析完成：")
-        typer.echo(f"Markdown 报告：{result.report_paths.markdown_path}")
-        typer.echo(f"JSON 结果：{result.report_paths.json_path}")
+        typer.echo("Analysis completed.")
+        typer.echo(f"Markdown report: {result.report_paths.markdown_path}")
+        typer.echo(f"JSON result: {result.report_paths.json_path}")
         return
 
     if mode == "test":
@@ -106,27 +119,48 @@ def main(
             timeout_seconds=test_timeout,
         )
         if result.test_run_result.total_commands == 0:
-            typer.echo("未生成可执行的安全测试命令，请检查项目类型或手动传入 --test-command")
+            typer.echo(
+                "No safe test commands were planned. "
+                "Check project detection or --test-command."
+            )
             raise typer.Exit(code=2)
-        typer.echo("测试验证完成：")
-        typer.echo(f"Markdown 报告：{result.report_markdown_path}")
-        typer.echo(f"JSON 结果：{result.report_json_path}")
-        typer.echo(f"通过状态：{result.test_run_result.passed}")
+        typer.echo("Test verification completed.")
+        typer.echo(f"Markdown report: {result.report_markdown_path}")
+        typer.echo(f"JSON result: {result.report_json_path}")
+        typer.echo(f"Passed: {result.test_run_result.passed}")
+        return
+
+    if mode == "repair-loop":
+        if test_report is None:
+            raise typer.BadParameter("repair-loop mode requires --test-report")
+        result = RepairLoopPipeline().run(
+            project_path=project_path,
+            test_report_path=test_report,
+            change_report_path=change_report,
+            analysis_report_path=analysis_report,
+            max_rounds=max_repair_rounds,
+            repair_dry_run=repair_dry_run,
+            llm_enabled=llm_enabled,
+        )
+        typer.echo("Repair loop completed.")
+        typer.echo(f"Markdown report: {result.report_markdown_path}")
+        typer.echo(f"JSON report: {result.report_json_path}")
+        typer.echo(f"Final status: {result.final_status}")
         return
 
     if mode == "apply-change" and not apply:
-        typer.echo("必须显式传入 --apply 才允许写入文件")
+        typer.echo("apply-change requires an explicit --apply flag")
         raise typer.Exit(code=2)
 
     if not task and analysis_json is None:
-        raise typer.BadParameter("变更模式必须提供 --task 或 --analysis-json")
+        raise typer.BadParameter("change modes require --task or --analysis-json")
 
     if mode == "apply-change" and not yes and not confirm_token:
-        typer.echo("apply-change 需要 --yes 或 --confirm-token")
+        typer.echo("apply-change requires --yes or --confirm-token")
         raise typer.Exit(code=2)
 
     if mode == "apply-change" and allow_protected and not confirm_token:
-        typer.echo("high protected 变更需要 --confirm-token")
+        typer.echo("high protected changes require --confirm-token")
         raise typer.Exit(code=2)
 
     result = ChangePipeline().run(
@@ -145,12 +179,19 @@ def main(
         skip_tests=skip_tests,
         test_timeout=test_timeout,
         test_commands=manual_test_commands or None,
+        repair_on_fail=repair_on_fail,
+        max_repair_rounds=max_repair_rounds,
+        repair_dry_run=repair_dry_run,
+        llm_enabled=llm_enabled,
     )
     candidate_count = len(result.change_plan.candidate_files) if result.change_plan else 0
     operation_count = len(result.patch_plan.operations) if result.patch_plan else 0
-    typer.echo("修改计划已生成：")
-    typer.echo(f"候选文件数：{candidate_count}")
-    typer.echo(f"补丁操作数：{operation_count}")
+    typer.echo("Change plan generated.")
+    typer.echo(f"Candidate files: {candidate_count}")
+    typer.echo(f"Patch operations: {operation_count}")
     if result.test_pipeline_result is not None:
-        typer.echo(f"测试是否通过：{result.test_pipeline_result.test_run_result.passed}")
-        typer.echo(f"测试报告：{result.test_pipeline_result.report_markdown_path}")
+        typer.echo(f"Tests passed: {result.test_pipeline_result.test_run_result.passed}")
+        typer.echo(f"Test report: {result.test_pipeline_result.report_markdown_path}")
+    if result.repair_loop_result is not None:
+        typer.echo(f"Repair loop status: {result.repair_loop_result.final_status}")
+        typer.echo(f"Repair loop report: {result.repair_loop_result.report_markdown_path}")

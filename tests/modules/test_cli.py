@@ -20,7 +20,7 @@ def test_cli_supports_backward_compatible_invocation(sample_repo_path: Path):
     )
 
     assert result.exit_code == 0
-    assert "分析完成" in result.stdout
+    assert "Analysis completed." in result.stdout
 
 
 def test_cli_plan_change_dry_run(sample_repo_path: Path):
@@ -40,7 +40,7 @@ def test_cli_plan_change_dry_run(sample_repo_path: Path):
     )
 
     assert result.exit_code == 0
-    assert "修改计划" in result.stdout
+    assert "Change plan generated." in result.stdout
 
 
 def test_cli_apply_change_requires_apply_flag(sample_repo_path: Path):
@@ -59,7 +59,7 @@ def test_cli_apply_change_requires_apply_flag(sample_repo_path: Path):
     )
 
     assert result.exit_code != 0
-    assert "必须显式传入 --apply" in result.stdout
+    assert "apply-change requires an explicit --apply flag" in result.stdout
 
 
 def test_cli_plan_change_supports_analysis_json(
@@ -103,4 +103,4 @@ def test_cli_plan_change_supports_analysis_json(
     )
 
     assert result.exit_code == 0
-    assert "修改计划已生成" in result.stdout
+    assert "Change plan generated." in result.stdout

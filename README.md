@@ -1,6 +1,6 @@
 # AutoCodingEngineer
 
-`AutoCodingEngineer` 是一个面向本地代码仓库的任务分析 CLI。它读取任务描述和项目路径，扫描仓库、定位相关文件，生成结构化分析报告，并支持受控代码修改后的自动测试验证与证据留存。
+`AutoCodingEngineer` is a local-first engineering assistant CLI for repository analysis, controlled code change planning, test verification, and bounded repair-loop analysis.
 
 ## Tech Stack
 
@@ -8,7 +8,8 @@
 - Typer
 - Pydantic v2
 - pytest
-- ruff
+- Ruff
+- Optional local Ollama integration
 
 ## Install
 
@@ -16,117 +17,72 @@
 python -m pip install -e .[dev]
 ```
 
-## Run Tests
+## Verification
 
 ```bash
 python -m pytest -v
-```
-
-## Run Lint
-
-```bash
 python -m ruff check .
 ```
 
-## CLI Usage
+## CLI Modes
 
-```bash
-python -m app.cli ^
-  --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
-  --task "修复上传接口中 IOT 表成功但 testMod 表缺失的问题"
-```
+- `--mode analyze`
+- `--mode plan-change`
+- `--mode apply-change`
+- `--mode test`
+- `--mode repair-loop`
 
-## CLI Options
+## Common Options
 
-- `--top-k 10`
-- `--context-lines 5`
-- `--output-dir outputs`
-- `--include-snippets`
-- `--no-snippets`
-- `--mode analyze | plan-change | apply-change | test`
-- `--analysis-json outputs/json/task-analysis-*.json`
+- `--project-path`
+- `--task`
+- `--analysis-json`
 - `--dry-run`
 - `--apply`
 - `--yes`
-- `--allow-protected`
-- `--confirm-token`
-- `--max-changed-files`
-- `--max-diff-lines`
 - `--run-tests`
-- `--skip-tests`
-- `--test-timeout`
-- `--test-command`
+- `--repair-on-fail`
+- `--max-repair-rounds`
+- `--repair-dry-run`
+- `--test-report`
+- `--change-report`
+- `--analysis-report`
+- `--llm`
+- `--no-llm`
+- `--ollama-model`
+- `--ollama-base-url`
 
-示例：
-
-```bash
-python -m app.cli ^
-  --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
-  --task "优化上传接口事务一致性问题" ^
-  --top-k 10 ^
-  --context-lines 5 ^
-  --include-snippets
-```
-
-运行成功后会在 `outputs/reports` 和 `outputs/json` 下生成报告文件。
-
-## Controlled Change Usage
-
-只分析：
+## Analyze
 
 ```bash
 python -m app.cli ^
   --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
-  --task "修复上传接口中 IOT 表成功但 testMod 表缺失的问题" ^
+  --task "Repair the upload flow where IOT succeeds but testMod is missing" ^
   --mode analyze
 ```
 
-生成修改计划但不落盘：
+## Plan A Controlled Change
 
 ```bash
 python -m app.cli ^
   --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
-  --task "修复上传接口中 IOT 表成功但 testMod 表缺失的问题" ^
+  --task "Repair the upload flow where IOT succeeds but testMod is missing" ^
   --mode plan-change ^
   --dry-run
 ```
 
-基于已有分析结果生成修改计划：
+## Apply A Controlled Change
 
 ```bash
 python -m app.cli ^
   --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
-  --analysis-json "outputs/json/task-analysis-20260630-100808.json" ^
-  --mode plan-change ^
-  --dry-run
-```
-
-确认后应用修改：
-
-```bash
-python -m app.cli ^
-  --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
-  --task "修复上传接口中 IOT 表成功但 testMod 表缺失的问题" ^
+  --task "Repair the upload flow where IOT succeeds but testMod is missing" ^
   --mode apply-change ^
   --apply ^
   --yes
 ```
 
-Protected 文件放行：
-
-```bash
-python -m app.cli ^
-  --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
-  --analysis-json "outputs/json/task-analysis-20260630-100808.json" ^
-  --mode apply-change ^
-  --apply ^
-  --allow-protected ^
-  --confirm-token "YES_APPLY_PROTECTED"
-```
-
-## Test Verification Usage
-
-独立执行测试验证：
+## Run Verification
 
 ```bash
 python -m app.cli ^
@@ -134,19 +90,7 @@ python -m app.cli ^
   --mode test
 ```
 
-应用修改后自动执行测试：
-
-```bash
-python -m app.cli ^
-  --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
-  --task "修复上传接口中 IOT 表成功但 testMod 表缺失的问题" ^
-  --mode apply-change ^
-  --apply ^
-  --yes ^
-  --run-tests
-```
-
-手动指定测试命令：
+You can also pass a manual safe command:
 
 ```bash
 python -m app.cli ^
@@ -155,18 +99,47 @@ python -m app.cli ^
   --test-command "python -m pytest -v"
 ```
 
-指定测试超时：
+## Repair Loop
+
+Use repair-loop when a test report already exists and you want a bounded failure-analysis pass plus a repair recommendation.
 
 ```bash
 python -m app.cli ^
   --project-path "E:\learning\project\AutoCodingEngineer" ^
-  --mode test ^
-  --test-timeout 180
+  --mode repair-loop ^
+  --test-report "outputs/json/test-report-20260630-150000.json" ^
+  --change-report "outputs/json/change-report-20260630-145800.json" ^
+  --repair-dry-run ^
+  --max-repair-rounds 1
 ```
+
+To trigger repair-loop automatically after a failed apply-change verification run:
+
+```bash
+python -m app.cli ^
+  --project-path "E:\learning\project\AutoCodingEngineer\tests\fixtures\sample_repo" ^
+  --task "Repair the upload flow where IOT succeeds but testMod is missing" ^
+  --mode apply-change ^
+  --apply ^
+  --yes ^
+  --run-tests ^
+  --repair-on-fail ^
+  --repair-dry-run ^
+  --max-repair-rounds 1
+```
+
+## LLM Boundaries
+
+Local LLM support is optional and disabled by default.
+
+- It may assist with task analysis and failure analysis.
+- It does not modify code directly.
+- It does not generate executable shell commands.
+- It does not bypass patch validation, diff guard, protected rules, or test verification.
 
 ## Safe Test Command Whitelist
 
-当前版本默认仅允许以下安全命令族进入执行阶段：
+The current safe verification set includes:
 
 - `python -m pytest -v`
 - `python -m ruff check .`
@@ -176,23 +149,22 @@ python -m app.cli ^
 - `npm run lint`
 - `npm run typecheck`
 
-以下类型命令会被拒绝：
+Blocked examples include:
 
-- 链式或带管道命令，如 `&&`、`||`、`|`、`;`、重定向
-- 发布、部署、迁移、删库删表类命令
-- 指向项目目录外脚本的命令
+- shell chaining and redirection
+- publish and deployment commands
+- destructive filesystem commands
+- commands that target scripts outside the project root
 
-## Test Outputs
+## Output Artifacts
 
-测试验证会生成以下产物：
+The CLI writes reports to:
 
-- `outputs/reports/test-report-时间戳.md`
-- `outputs/json/test-report-时间戳.json`
-- `outputs/test-logs/时间戳/`
+- `outputs/reports/`
+- `outputs/json/`
+- `outputs/test-logs/`
 
-当使用 `apply-change --run-tests` 时，change report 也会记录：
+Repair-loop additionally writes:
 
-- 是否执行了测试
-- 测试是否通过
-- test report Markdown 路径
-- test report JSON 路径
+- `outputs/reports/repair-loop-report-<timestamp>.md`
+- `outputs/json/repair-loop-report-<timestamp>.json`

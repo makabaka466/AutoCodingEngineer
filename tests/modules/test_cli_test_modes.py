@@ -25,7 +25,7 @@ def test_cli_mode_test_runs_verification(tmp_path: Path):
     )
 
     assert result.exit_code == 0
-    assert "测试验证完成" in result.stdout
+    assert "Test verification completed." in result.stdout
 
 
 def test_cli_mode_test_accepts_manual_test_command(tmp_path: Path):
