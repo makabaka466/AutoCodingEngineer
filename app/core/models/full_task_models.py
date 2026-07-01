@@ -24,6 +24,7 @@ class FullTaskResult(BaseModel):
     task_description: str
     overall_status: str = "pending"
     analysis_status: FullTaskStageStatus
+    change_plan_status: FullTaskStageStatus
     patch_status: FullTaskStageStatus
     test_status: FullTaskStageStatus
     repair_status: FullTaskStageStatus

@@ -118,3 +118,39 @@ def test_cli_mode_patch_passes_change_plan_file(monkeypatch, tmp_path: Path) -> 
 
     assert result.exit_code == 0
     assert captured["change_plan_file"] == change_plan_file
+
+
+def test_cli_mode_full_passes_change_plan_options(monkeypatch, tmp_path: Path) -> None:
+    captured: dict[str, object] = {}
+
+    class FakePipeline:
+        def run(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(
+                overall_status="success",
+                final_report_path=str(tmp_path / "outputs" / "reports" / "final.md"),
+                final_json_path=str(tmp_path / "outputs" / "json" / "final.json"),
+            )
+
+    monkeypatch.setattr(cli_module, "FullTaskPipeline", FakePipeline)
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "--repo",
+            str(tmp_path),
+            "--mode",
+            "full",
+            "--task",
+            "Fix upload regression",
+            "--full-enable-change-plan",
+            "--full-change-plan-max-files",
+            "4",
+            "--full-change-plan-manual-review",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert captured["full_enable_change_plan"] is True
+    assert captured["full_change_plan_max_files"] == 4
+    assert captured["full_change_plan_manual_review"] is True

@@ -8,6 +8,7 @@ import typer
 from app.config import get_settings
 from app.pipelines.analysis_pipeline import AnalysisPipeline
 from app.pipelines.change_pipeline import ChangePipeline
+from app.pipelines.change_planning_pipeline import ChangePlanningPipeline
 from app.pipelines.full_task_pipeline import FullTaskPipeline
 from app.pipelines.git_workflow_pipeline import GitWorkflowPipeline
 from app.pipelines.protected_patch_pipeline import ProtectedPatchPipeline
@@ -80,9 +81,35 @@ FULL_PATCH_DRY_RUN_OPTION = typer.Option(False, "--full-patch-dry-run")
 FULL_PATCH_APPLY_OPTION = typer.Option(False, "--full-patch-apply")
 FULL_PATCH_YES_OPTION = typer.Option(False, "--full-patch-yes")
 FULL_PATCH_AUTO_ROLLBACK_OPTION = typer.Option(False, "--full-patch-auto-rollback")
+CHANGE_PLAN_MAX_FILES_OPTION = typer.Option(3, "--change-plan-max-files", min=1)
+CHANGE_PLAN_MAX_DIFF_LINES_OPTION = typer.Option(120, "--change-plan-max-diff-lines", min=1)
+CHANGE_PLAN_ALLOWED_FILE_OPTION = typer.Option([], "--change-plan-allowed-file")
+CHANGE_PLAN_PROTECTED_FILE_OPTION = typer.Option([], "--change-plan-protected-file")
+CHANGE_PLAN_TEST_COMMAND_OPTION = typer.Option([], "--change-plan-test-command")
+CHANGE_PLAN_MANUAL_REVIEW_OPTION = typer.Option(False, "--change-plan-manual-review")
+CHANGE_PLAN_RISK_LEVEL_OPTION = typer.Option(None, "--change-plan-risk-level")
+FULL_ENABLE_CHANGE_PLAN_OPTION = typer.Option(False, "--full-enable-change-plan")
+FULL_CHANGE_PLAN_MAX_FILES_OPTION = typer.Option(3, "--full-change-plan-max-files", min=1)
+FULL_CHANGE_PLAN_MAX_DIFF_LINES_OPTION = typer.Option(
+    120,
+    "--full-change-plan-max-diff-lines",
+    min=1,
+)
+FULL_CHANGE_PLAN_ALLOWED_FILE_OPTION = typer.Option([], "--full-change-plan-allowed-file")
+FULL_CHANGE_PLAN_PROTECTED_FILE_OPTION = typer.Option(
+    [],
+    "--full-change-plan-protected-file",
+)
+FULL_CHANGE_PLAN_TEST_COMMAND_OPTION = typer.Option([], "--full-change-plan-test-command")
+FULL_CHANGE_PLAN_MANUAL_REVIEW_OPTION = typer.Option(
+    False,
+    "--full-change-plan-manual-review",
+)
+FULL_CHANGE_PLAN_RISK_LEVEL_OPTION = typer.Option(None, "--full-change-plan-risk-level")
 
 
 def _parse_test_commands(raw_commands: list[str]) -> list[list[str]]:
+    # Keep CLI parsing separate from pipeline logic so every mode receives the same shape.
     return [shlex.split(item) for item in raw_commands if item.strip()]
 
 
@@ -147,6 +174,21 @@ def main(
     full_patch_apply: bool = FULL_PATCH_APPLY_OPTION,
     full_patch_yes: bool = FULL_PATCH_YES_OPTION,
     full_patch_auto_rollback: bool = FULL_PATCH_AUTO_ROLLBACK_OPTION,
+    change_plan_max_files: int = CHANGE_PLAN_MAX_FILES_OPTION,
+    change_plan_max_diff_lines: int = CHANGE_PLAN_MAX_DIFF_LINES_OPTION,
+    change_plan_allowed_file: list[str] = CHANGE_PLAN_ALLOWED_FILE_OPTION,
+    change_plan_protected_file: list[str] = CHANGE_PLAN_PROTECTED_FILE_OPTION,
+    change_plan_test_command: list[str] = CHANGE_PLAN_TEST_COMMAND_OPTION,
+    change_plan_manual_review: bool = CHANGE_PLAN_MANUAL_REVIEW_OPTION,
+    change_plan_risk_level: str | None = CHANGE_PLAN_RISK_LEVEL_OPTION,
+    full_enable_change_plan: bool = FULL_ENABLE_CHANGE_PLAN_OPTION,
+    full_change_plan_max_files: int = FULL_CHANGE_PLAN_MAX_FILES_OPTION,
+    full_change_plan_max_diff_lines: int = FULL_CHANGE_PLAN_MAX_DIFF_LINES_OPTION,
+    full_change_plan_allowed_file: list[str] = FULL_CHANGE_PLAN_ALLOWED_FILE_OPTION,
+    full_change_plan_protected_file: list[str] = FULL_CHANGE_PLAN_PROTECTED_FILE_OPTION,
+    full_change_plan_test_command: list[str] = FULL_CHANGE_PLAN_TEST_COMMAND_OPTION,
+    full_change_plan_manual_review: bool = FULL_CHANGE_PLAN_MANUAL_REVIEW_OPTION,
+    full_change_plan_risk_level: str | None = FULL_CHANGE_PLAN_RISK_LEVEL_OPTION,
 ) -> None:
     """Run the requested workflow and print output file paths."""
     settings = get_settings()
@@ -179,6 +221,30 @@ def main(
         typer.echo("Analysis completed.")
         typer.echo(f"Markdown report: {result.report_paths.markdown_path}")
         typer.echo(f"JSON result: {result.report_paths.json_path}")
+        return
+
+    if mode == "change-plan":
+        if not task and analysis_json is None:
+            raise typer.BadParameter("change-plan mode requires --task or --analysis-json")
+        result = ChangePlanningPipeline().run(
+            project_path=project_path,
+            task_description=task or None,
+            analysis_json=analysis_json,
+            change_plan_max_files=change_plan_max_files,
+            change_plan_max_diff_lines=change_plan_max_diff_lines,
+            change_plan_allowed_files=change_plan_allowed_file or None,
+            change_plan_protected_files=change_plan_protected_file or None,
+            change_plan_test_commands=change_plan_test_command or None,
+            change_plan_manual_review=change_plan_manual_review,
+            change_plan_risk_level=change_plan_risk_level,
+            llm_enabled=llm_enabled,
+        )
+        typer.echo("Change planning completed.")
+        typer.echo(f"Plan ID: {result.plan.plan_id}")
+        typer.echo(f"Blocked: {result.validation.blocked}")
+        typer.echo(f"Manual review required: {result.validation.manual_review_required}")
+        typer.echo(f"Markdown report: {result.report_path}")
+        typer.echo(f"JSON result: {result.json_path}")
         return
 
     if mode == "test":
@@ -250,6 +316,7 @@ def main(
         return
 
     if mode == "full":
+        # Full mode is the orchestration entrypoint: it delegates all stage work to the pipeline.
         if not task:
             raise typer.BadParameter("full mode requires --task")
         result = FullTaskPipeline().run(
@@ -259,6 +326,14 @@ def main(
             test_timeout=test_timeout,
             test_commands=manual_test_commands or None,
             llm_enabled=llm_enabled,
+            full_enable_change_plan=full_enable_change_plan,
+            full_change_plan_max_files=full_change_plan_max_files,
+            full_change_plan_max_diff_lines=full_change_plan_max_diff_lines,
+            full_change_plan_allowed_files=full_change_plan_allowed_file or None,
+            full_change_plan_protected_files=full_change_plan_protected_file or None,
+            full_change_plan_test_commands=full_change_plan_test_command or None,
+            full_change_plan_manual_review=full_change_plan_manual_review,
+            full_change_plan_risk_level=full_change_plan_risk_level,
             full_enable_patch=full_enable_patch,
             full_patch_file=full_patch_file,
             full_patch_dry_run=full_patch_dry_run,
@@ -290,6 +365,8 @@ def main(
         return
 
     if mode == "patch":
+        # Patch mode stays conservative by default.
+        # Real writes are still gated inside the pipeline.
         patch_content = None
         if patch_file and patch_file.exists():
             patch_content = patch_file.read_text(encoding="utf-8")

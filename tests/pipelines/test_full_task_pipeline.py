@@ -97,12 +97,24 @@ def _patch_result(tmp_path: Path, status: str = "dry_run"):
     )
 
 
+def _change_plan_result(tmp_path: Path, blocked: bool = False):
+    return SimpleNamespace(
+        plan=SimpleNamespace(plan_id="plan-demo"),
+        validation=SimpleNamespace(
+            valid=not blocked,
+            blocked=blocked,
+            errors=[] if not blocked else ["blocked"],
+            warnings=[],
+        ),
+        report_path=str(tmp_path / "outputs" / "reports" / "change-plan.md"),
+        json_path=str(tmp_path / "outputs" / "json" / "change-plan.json"),
+    )
+
+
 def test_full_task_pipeline_success_flow_generates_git_and_final_reports(tmp_path: Path) -> None:
     pipeline = FullTaskPipeline()
     pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
-    pipeline.test_pipeline = SimpleNamespace(
-        run=lambda **_: _test_result(tmp_path, passed=True)
-    )
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=True))
     pipeline.git_workflow_pipeline = SimpleNamespace(
         run=lambda **_: _git_result(tmp_path, blocked=False)
     )
@@ -113,6 +125,7 @@ def test_full_task_pipeline_success_flow_generates_git_and_final_reports(tmp_pat
     )
 
     assert result.analysis_status.status == "success"
+    assert result.change_plan_status.status == "skipped"
     assert result.test_status.status == "success"
     assert result.repair_status.status == "skipped"
     assert result.git_status.status == "success"
@@ -123,9 +136,7 @@ def test_full_task_pipeline_success_flow_generates_git_and_final_reports(tmp_pat
 def test_full_task_pipeline_test_failure_without_repair_blocks_git(tmp_path: Path) -> None:
     pipeline = FullTaskPipeline()
     pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
-    pipeline.test_pipeline = SimpleNamespace(
-        run=lambda **_: _test_result(tmp_path, passed=False)
-    )
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=False))
 
     result = pipeline.run(
         project_path=tmp_path,
@@ -141,9 +152,7 @@ def test_full_task_pipeline_test_failure_without_repair_blocks_git(tmp_path: Pat
 def test_full_task_pipeline_runs_repair_when_enabled(tmp_path: Path) -> None:
     pipeline = FullTaskPipeline()
     pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
-    pipeline.test_pipeline = SimpleNamespace(
-        run=lambda **_: _test_result(tmp_path, passed=False)
-    )
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=False))
     pipeline.repair_loop_pipeline = SimpleNamespace(
         run=lambda **_: _repair_result(tmp_path, final_status="manual_required")
     )
@@ -162,9 +171,7 @@ def test_full_task_pipeline_runs_repair_when_enabled(tmp_path: Path) -> None:
 def test_full_task_pipeline_repair_failure_blocks_git_by_default(tmp_path: Path) -> None:
     pipeline = FullTaskPipeline()
     pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
-    pipeline.test_pipeline = SimpleNamespace(
-        run=lambda **_: _test_result(tmp_path, passed=False)
-    )
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=False))
     pipeline.repair_loop_pipeline = SimpleNamespace(
         run=lambda **_: _repair_result(tmp_path, final_status="failed")
     )
@@ -226,3 +233,24 @@ def test_full_task_pipeline_records_blocked_patch_stage(tmp_path: Path) -> None:
 
     assert result.patch_status.status == "blocked"
     assert Path(result.final_report_path).exists()
+
+
+def test_full_task_pipeline_runs_change_plan_stage_when_enabled(tmp_path: Path) -> None:
+    pipeline = FullTaskPipeline()
+    pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
+    pipeline.change_planning_pipeline = SimpleNamespace(
+        run=lambda **_: _change_plan_result(tmp_path, blocked=False)
+    )
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=True))
+    pipeline.git_workflow_pipeline = SimpleNamespace(
+        run=lambda **_: _git_result(tmp_path, blocked=False)
+    )
+
+    result = pipeline.run(
+        project_path=tmp_path,
+        task_description="Fix tracked file regression",
+        full_enable_change_plan=True,
+    )
+
+    assert result.change_plan_status.status == "success"
+    assert any(path.endswith("change-plan.md") for path in result.generated_reports)

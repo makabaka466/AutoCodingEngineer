@@ -20,6 +20,7 @@ class FinalReportBuilderService:
         self,
         result: FullTaskResult,
         analysis_result: object | None = None,
+        change_plan_result: object | None = None,
         patch_result: object | None = None,
         test_result: object | None = None,
         repair_result: object | None = None,
@@ -36,6 +37,7 @@ class FinalReportBuilderService:
         payload = {
             "result": result.model_dump(mode="json"),
             "analysis_summary": self._build_analysis_summary(analysis_result),
+            "change_plan_summary": self._build_change_plan_summary(change_plan_result),
             "patch_summary": self._build_patch_summary(patch_result),
             "test_summary": self._build_test_summary(test_result),
             "repair_summary": self._build_repair_summary(repair_result),
@@ -46,6 +48,7 @@ class FinalReportBuilderService:
             self._render_markdown(
                 result=result,
                 analysis_summary=payload["analysis_summary"],
+                change_plan_summary=payload["change_plan_summary"],
                 patch_summary=payload["patch_summary"],
                 test_summary=payload["test_summary"],
                 repair_summary=payload["repair_summary"],
@@ -68,6 +71,28 @@ class FinalReportBuilderService:
             "protected_logic": list(getattr(scope_control, "protected_logic", [])),
             "report_path": str(getattr(report_paths, "markdown_path", "")) or None,
             "json_path": str(getattr(report_paths, "json_path", "")) or None,
+        }
+
+    def _build_change_plan_summary(self, change_plan_result: object | None) -> dict[str, object]:
+        if change_plan_result is None:
+            return {}
+        plan = getattr(change_plan_result, "plan", None)
+        validation = getattr(change_plan_result, "validation", None)
+        return {
+            "plan_id": getattr(plan, "plan_id", None),
+            "task_type": getattr(plan, "task_type", None),
+            "global_risk_level": getattr(plan, "global_risk_level", None),
+            "manual_review_required": getattr(plan, "manual_review_required", None),
+            "manual_review_reasons": list(getattr(plan, "manual_review_reasons", [])),
+            "allowed_files": list(getattr(plan, "allowed_files", [])),
+            "protected_files": list(getattr(plan, "protected_files", [])),
+            "test_commands": list(getattr(plan, "test_commands", [])),
+            "blocked": getattr(validation, "blocked", None),
+            "valid": getattr(validation, "valid", None),
+            "warnings": list(getattr(validation, "warnings", [])),
+            "errors": list(getattr(validation, "errors", [])),
+            "report_path": getattr(change_plan_result, "report_path", None),
+            "json_path": getattr(change_plan_result, "json_path", None),
         }
 
     def _build_patch_summary(self, patch_result: object | None) -> dict[str, object]:
@@ -95,9 +120,7 @@ class FinalReportBuilderService:
         run_result = getattr(test_result, "test_run_result", None)
         results = getattr(run_result, "results", []) if run_result is not None else []
         test_plan = getattr(test_result, "test_plan", None)
-        commands = [
-            " ".join(item.command) for item in getattr(test_plan, "commands", [])
-        ]
+        commands = [" ".join(item.command) for item in getattr(test_plan, "commands", [])]
         return {
             "passed": getattr(run_result, "passed", None),
             "commands": commands,
@@ -151,6 +174,7 @@ class FinalReportBuilderService:
         self,
         result: FullTaskResult,
         analysis_summary: dict[str, object],
+        change_plan_summary: dict[str, object],
         patch_summary: dict[str, object],
         test_summary: dict[str, object],
         repair_summary: dict[str, object],
@@ -161,6 +185,7 @@ class FinalReportBuilderService:
 
         stage_rows = [
             ("analysis", result.analysis_status),
+            ("change-plan", result.change_plan_status),
             ("patch", result.patch_status),
             ("test", result.test_status),
             ("repair-loop", result.repair_status),
@@ -174,55 +199,70 @@ class FinalReportBuilderService:
         )
         return (
             "# AutoCodingEngineer Final Task Report\n\n"
-            "## 1. 任务概览\n"
-            f"- 任务描述: {result.task_description}\n"
-            f"- 仓库路径: {result.repo_path}\n"
-            f"- 任务ID: {result.task_id}\n"
-            f"- 总体状态: {result.overall_status}\n\n"
-            "## 2. 阶段状态总览\n"
-            "| 阶段 | 状态 | 报告路径 | 主要 warning | 主要 error |\n"
+            "## 1. Task Overview\n"
+            f"- task_description: {result.task_description}\n"
+            f"- repo_path: {result.repo_path}\n"
+            f"- task_id: {result.task_id}\n"
+            f"- overall_status: {result.overall_status}\n\n"
+            "## 2. Stage Summary\n"
+            "| stage | status | report_path | warnings | errors |\n"
             "| --- | --- | --- | --- | --- |\n"
             f"{stage_table}\n\n"
-            "## 3. 分析阶段摘要\n"
-            f"- 任务类型: {analysis_summary.get('task_type') or 'none'}\n"
-            f"- 相关文件:\n{render_list(analysis_summary.get('related_files', []))}\n"
-            f"- 风险原因:\n{render_list(analysis_summary.get('risk_reasons', []))}\n"
-            f"- 保护边界:\n{render_list(analysis_summary.get('protected_logic', []))}\n"
-            f"- analysis report: {analysis_summary.get('report_path') or '-'}\n\n"
-            "## 4. Patch 执行阶段摘要\n"
-            f"- 是否启用 patch 阶段: {bool(patch_summary)}\n"
-            f"- dry-run / apply: {patch_summary.get('dry_run')} / {patch_summary.get('applied')}\n"
-            f"- ChangePlan 路径: {patch_summary.get('change_plan_path') or '-'}\n"
-            f"- PatchExecutionReport 路径: {patch_summary.get('report_path') or '-'}\n"
-            f"- changed files:\n{render_list(patch_summary.get('changed_files', []))}\n"
-            f"- diff lines: {patch_summary.get('diff_lines')}\n"
-            f"- blocked files:\n{render_list(patch_summary.get('blocked_files', []))}\n"
-            f"- rollback 状态: {patch_summary.get('rollback_performed')}\n"
+            "## 3. Analysis Summary\n"
+            f"- task_type: {analysis_summary.get('task_type') or 'none'}\n"
+            f"- related_files:\n{render_list(analysis_summary.get('related_files', []))}\n"
+            f"- risk_reasons:\n{render_list(analysis_summary.get('risk_reasons', []))}\n"
+            f"- protected_logic:\n{render_list(analysis_summary.get('protected_logic', []))}\n"
+            f"- analysis_report: {analysis_summary.get('report_path') or '-'}\n\n"
+            "## 4. ChangePlan Summary\n"
+            f"- enabled: {bool(change_plan_summary)}\n"
+            f"- plan_id: {change_plan_summary.get('plan_id') or '-'}\n"
+            f"- task_type: {change_plan_summary.get('task_type') or '-'}\n"
+            f"- global_risk_level: {change_plan_summary.get('global_risk_level') or '-'}\n"
+            f"- manual_review_required: {change_plan_summary.get('manual_review_required')}\n"
+            "- blocked / valid: "
+            f"{change_plan_summary.get('blocked')} / "
+            f"{change_plan_summary.get('valid')}\n"
+            f"- allowed_files:\n{render_list(change_plan_summary.get('allowed_files', []))}\n"
+            f"- protected_files:\n{render_list(change_plan_summary.get('protected_files', []))}\n"
+            f"- test_commands:\n{render_list(change_plan_summary.get('test_commands', []))}\n"
+            f"- warnings:\n{render_list(change_plan_summary.get('warnings', []))}\n"
+            f"- errors:\n{render_list(change_plan_summary.get('errors', []))}\n"
+            f"- change_plan_report: {change_plan_summary.get('report_path') or '-'}\n\n"
+            "## 5. Patch Execution Summary\n"
+            f"- enabled: {bool(patch_summary)}\n"
+            f"- dry_run / apply: {patch_summary.get('dry_run')} / {patch_summary.get('applied')}\n"
+            f"- change_plan_path: {patch_summary.get('change_plan_path') or '-'}\n"
+            f"- patch_report: {patch_summary.get('report_path') or '-'}\n"
+            f"- changed_files:\n{render_list(patch_summary.get('changed_files', []))}\n"
+            f"- diff_lines: {patch_summary.get('diff_lines')}\n"
+            f"- blocked_files:\n{render_list(patch_summary.get('blocked_files', []))}\n"
+            f"- rollback_performed: {patch_summary.get('rollback_performed')}\n"
             f"- warnings:\n{render_list(patch_summary.get('warnings', []))}\n"
             f"- errors:\n{render_list(patch_summary.get('errors', []))}\n\n"
-            "## 5. 测试阶段摘要\n"
-            f"- 测试命令:\n{render_list(test_summary.get('commands', []))}\n"
-            f"- 测试结果: {test_summary.get('passed')}\n"
-            f"- failure_category:\n{render_list(test_summary.get('failure_categories', []))}\n"
-            f"- failure_summary:\n{render_list(test_summary.get('failure_summaries', []))}\n"
-            f"- test report: {test_summary.get('report_path') or '-'}\n"
-            f"- test log index: {test_summary.get('log_index_path') or '-'}\n\n"
-            "## 6. 修复阶段摘要\n"
-            f"- 是否启用 repair-loop: {bool(repair_summary)}\n"
-            f"- 修复轮次: {repair_summary.get('total_rounds') or '-'}\n"
-            f"- 修复结果: {repair_summary.get('final_status') or '-'}\n"
-            f"- repair report: {repair_summary.get('report_path') or '-'}\n\n"
-            "## 7. Git 工作流摘要\n"
-            f"- 是否创建分支: {git_summary.get('branch_created')}\n"
-            f"- 分支名: {git_summary.get('branch_name') or '-'}\n"
-            f"- 是否执行 commit: {git_summary.get('commit_created')}\n"
-            f"- commit message: {git_summary.get('commit_message') or '-'}\n"
-            f"- git workflow report: {git_summary.get('report_path') or '-'}\n"
-            f"- PR draft: {git_summary.get('pr_draft_path') or '-'}\n\n"
-            "## 8. 产出物列表\n"
+            "## 6. Test Summary\n"
+            f"- commands:\n{render_list(test_summary.get('commands', []))}\n"
+            f"- passed: {test_summary.get('passed')}\n"
+            f"- failure_categories:\n{render_list(test_summary.get('failure_categories', []))}\n"
+            f"- failure_summaries:\n{render_list(test_summary.get('failure_summaries', []))}\n"
+            f"- test_report: {test_summary.get('report_path') or '-'}\n"
+            f"- test_log_index: {test_summary.get('log_index_path') or '-'}\n\n"
+            "## 7. Repair Summary\n"
+            f"- enabled: {bool(repair_summary)}\n"
+            f"- total_rounds: {repair_summary.get('total_rounds') or '-'}\n"
+            f"- final_status: {repair_summary.get('final_status') or '-'}\n"
+            f"- repair_report: {repair_summary.get('report_path') or '-'}\n\n"
+            "## 8. Git Summary\n"
+            f"- branch_created: {git_summary.get('branch_created')}\n"
+            f"- branch_name: {git_summary.get('branch_name') or '-'}\n"
+            f"- commit_created: {git_summary.get('commit_created')}\n"
+            f"- commit_message: {git_summary.get('commit_message') or '-'}\n"
+            f"- git_workflow_report: {git_summary.get('report_path') or '-'}\n"
+            f"- pr_draft: {git_summary.get('pr_draft_path') or '-'}\n\n"
+            "## 9. Outputs\n"
             f"- Markdown:\n{render_list(result.generated_reports)}\n"
             f"- JSON:\n{render_list(result.generated_json_files)}\n\n"
-            "## 9. 未完成事项与人工确认点\n"
-            f"- Warnings:\n{render_list(result.warnings)}\n"
-            f"- Errors:\n{render_list(result.errors)}\n"
+            "## 10. Warnings And Errors\n"
+            f"- warnings:\n{render_list(result.warnings)}\n"
+            f"- errors:\n{render_list(result.errors)}\n"
         )

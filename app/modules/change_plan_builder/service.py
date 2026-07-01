@@ -35,6 +35,8 @@ class ChangePlanBuilderService:
         max_changed_files: int = 3,
         max_diff_lines: int = 120,
     ) -> ChangePlan:
+        # Convert broad analysis output into a write boundary
+        # that later executors must obey.
         task = analysis_result.task
         analysis = analysis_result.analysis
         scope = analysis_result.scope_control
@@ -91,6 +93,8 @@ class ChangePlanBuilderService:
         extra_allowed_files: list[str] | None,
         max_allowed_files: int,
     ) -> list[str]:
+        # Start from ranked analysis evidence, then drop
+        # directories that should never become patch targets.
         ranked_files = [item.path for item in analysis.related_files[:max_allowed_files]]
         merged = ranked_files + list(extra_allowed_files or [])
         normalized = []
@@ -110,6 +114,8 @@ class ChangePlanBuilderService:
         scope: ScopeControl,
         extra_protected_files: list[str] | None,
     ) -> list[str]:
+        # Map forbidden scope hints into concrete files so
+        # later guards can stay file-based.
         protected = list(extra_protected_files or [])
         for item in scope.forbidden_changes:
             lowered = item.lower()

@@ -9,6 +9,7 @@ from uuid import uuid4
 from app.core.models.full_task_models import FullTaskResult, FullTaskStageStatus
 from app.modules.final_report_builder.service import FinalReportBuilderService
 from app.pipelines.analysis_pipeline import AnalysisPipeline
+from app.pipelines.change_planning_pipeline import ChangePlanningPipeline
 from app.pipelines.git_workflow_pipeline import GitWorkflowPipeline
 from app.pipelines.protected_patch_pipeline import ProtectedPatchPipeline
 from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
@@ -16,10 +17,11 @@ from app.pipelines.test_pipeline import TestPipeline
 
 
 class FullTaskPipeline:
-    """Orchestrate analysis, test, repair, git workflow, and final reporting."""
+    """Orchestrate analysis, planning, patch, test, repair, git workflow, and final reporting."""
 
     def __init__(self) -> None:
         self.analysis_pipeline = AnalysisPipeline()
+        self.change_planning_pipeline = ChangePlanningPipeline()
         self.protected_patch_pipeline = ProtectedPatchPipeline()
         self.test_pipeline = TestPipeline()
         self.repair_loop_pipeline = RepairLoopPipeline()
@@ -34,6 +36,14 @@ class FullTaskPipeline:
         test_timeout: int = 120,
         test_commands: list[list[str]] | None = None,
         llm_enabled: bool = False,
+        full_enable_change_plan: bool = False,
+        full_change_plan_max_files: int = 3,
+        full_change_plan_max_diff_lines: int = 120,
+        full_change_plan_allowed_files: list[str] | None = None,
+        full_change_plan_protected_files: list[str] | None = None,
+        full_change_plan_test_commands: list[str] | None = None,
+        full_change_plan_manual_review: bool = False,
+        full_change_plan_risk_level: str | None = None,
         full_enable_patch: bool = False,
         full_patch_file: Path | None = None,
         full_patch_dry_run: bool = True,
@@ -60,6 +70,7 @@ class FullTaskPipeline:
     ) -> FullTaskResult:
         result = self._build_result(project_path=project_path, task_description=task_description)
         analysis_result = None
+        change_plan_result = None
         patch_result = None
         test_result = None
         repair_result = None
@@ -76,12 +87,7 @@ class FullTaskPipeline:
             except Exception as exc:  # noqa: BLE001
                 self._mark_stage_failure(result.analysis_status, exc)
                 result.errors.append(str(exc))
-                result.test_status.status = "blocked"
-                result.test_status.errors.append("Blocked by analysis stage failure.")
-                result.repair_status.status = "blocked"
-                result.repair_status.errors.append("Blocked by analysis stage failure.")
-                result.git_status.status = "blocked"
-                result.git_status.errors.append("Blocked by analysis stage failure.")
+                self._block_downstream_after_analysis_failure(result)
                 analysis_result = None
 
             analysis_risk_blocked = False
@@ -94,13 +100,34 @@ class FullTaskPipeline:
                     )
 
             if analysis_risk_blocked:
-                result.test_status.status = "blocked"
-                result.test_status.errors.append("Blocked by high-risk analysis result.")
-                result.repair_status.status = "blocked"
-                result.repair_status.errors.append("Blocked by high-risk analysis result.")
-                result.git_status.status = "blocked"
-                result.git_status.errors.append("Blocked by high-risk analysis result.")
+                self._block_downstream_after_analysis_risk(result)
             else:
+                if full_enable_change_plan:
+                    try:
+                        change_plan_result = self._run_change_plan(
+                            result=result,
+                            project_path=project_path,
+                            task_description=task_description,
+                            analysis_result=analysis_result,
+                            change_plan_max_files=full_change_plan_max_files,
+                            change_plan_max_diff_lines=full_change_plan_max_diff_lines,
+                            change_plan_allowed_files=full_change_plan_allowed_files,
+                            change_plan_protected_files=full_change_plan_protected_files,
+                            change_plan_test_commands=full_change_plan_test_commands,
+                            change_plan_manual_review=full_change_plan_manual_review,
+                            change_plan_risk_level=full_change_plan_risk_level,
+                            llm_enabled=llm_enabled,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        self._mark_stage_failure(result.change_plan_status, exc)
+                        result.errors.append(str(exc))
+                        change_plan_result = None
+                else:
+                    result.change_plan_status.status = "skipped"
+                    result.change_plan_status.warnings.append("Change plan stage not enabled.")
+
+                # Patch is optional and runs between analysis and test
+                # so later stages see patched files.
                 if full_enable_patch:
                     try:
                         patch_result = self._run_patch(
@@ -112,6 +139,11 @@ class FullTaskPipeline:
                             patch_apply=full_patch_apply,
                             patch_yes=full_patch_yes,
                             patch_auto_rollback=full_patch_auto_rollback,
+                            change_plan=(
+                                change_plan_result.plan
+                                if change_plan_result is not None
+                                else None
+                            ),
                             llm_enabled=llm_enabled,
                         )
                     except Exception as exc:  # noqa: BLE001
@@ -121,6 +153,7 @@ class FullTaskPipeline:
                 else:
                     result.patch_status.status = "skipped"
                     result.patch_status.warnings.append("Patch stage not enabled.")
+
                 try:
                     test_result = self._run_test(
                         result=result,
@@ -199,6 +232,7 @@ class FullTaskPipeline:
         final_report_paths = self._run_final_report(
             result=result,
             analysis_result=analysis_result,
+            change_plan_result=change_plan_result,
             patch_result=patch_result,
             test_result=test_result,
             repair_result=repair_result,
@@ -214,11 +248,14 @@ class FullTaskPipeline:
         return result
 
     def _build_result(self, project_path: Path, task_description: str) -> FullTaskResult:
+        # Every stage gets an explicit status object so
+        # partial failures can still produce a final report.
         return FullTaskResult(
             task_id=f"task-{uuid4().hex[:8]}",
             repo_path=str(project_path),
             task_description=task_description,
             analysis_status=FullTaskStageStatus(stage="analysis"),
+            change_plan_status=FullTaskStageStatus(stage="change-plan"),
             patch_status=FullTaskStageStatus(stage="patch"),
             test_status=FullTaskStageStatus(stage="test"),
             repair_status=FullTaskStageStatus(stage="repair-loop"),
@@ -246,6 +283,51 @@ class FullTaskPipeline:
         stage.report_path = str(analysis_result.report_paths.markdown_path)
         stage.json_path = str(analysis_result.report_paths.json_path)
         return analysis_result
+
+    def _run_change_plan(
+        self,
+        result: FullTaskResult,
+        project_path: Path,
+        task_description: str,
+        analysis_result: object | None,
+        change_plan_max_files: int,
+        change_plan_max_diff_lines: int,
+        change_plan_allowed_files: list[str] | None,
+        change_plan_protected_files: list[str] | None,
+        change_plan_test_commands: list[str] | None,
+        change_plan_manual_review: bool,
+        change_plan_risk_level: str | None,
+        llm_enabled: bool,
+    ):
+        stage = result.change_plan_status
+        stage.status = "running"
+        stage.started_at = datetime.now().isoformat()
+        change_plan_result = self.change_planning_pipeline.run(
+            project_path=project_path,
+            task_description=task_description,
+            analysis_result=analysis_result,
+            change_plan_max_files=change_plan_max_files,
+            change_plan_max_diff_lines=change_plan_max_diff_lines,
+            change_plan_allowed_files=change_plan_allowed_files,
+            change_plan_protected_files=change_plan_protected_files,
+            change_plan_test_commands=change_plan_test_commands,
+            change_plan_manual_review=change_plan_manual_review,
+            change_plan_risk_level=change_plan_risk_level,
+            llm_enabled=llm_enabled,
+        )
+        stage.finished_at = datetime.now().isoformat()
+        stage.report_path = change_plan_result.report_path
+        stage.json_path = change_plan_result.json_path
+        if change_plan_result.validation.valid:
+            stage.status = "success"
+        elif change_plan_result.validation.blocked:
+            stage.status = "blocked"
+            stage.errors.extend(change_plan_result.validation.errors)
+        else:
+            stage.status = "failed"
+            stage.errors.extend(change_plan_result.validation.errors)
+        stage.warnings.extend(change_plan_result.validation.warnings)
+        return change_plan_result
 
     def _run_test(
         self,
@@ -287,6 +369,7 @@ class FullTaskPipeline:
         patch_apply: bool,
         patch_yes: bool,
         patch_auto_rollback: bool,
+        change_plan: object | None,
         llm_enabled: bool,
     ):
         stage = result.patch_status
@@ -295,10 +378,13 @@ class FullTaskPipeline:
         patch_content = None
         if patch_file and patch_file.exists():
             patch_content = patch_file.read_text(encoding="utf-8")
+        # The protected patch pipeline owns planning, validation,
+        # backups, rollback, and reporting.
         patch_result = self.protected_patch_pipeline.run(
             project_path=project_path,
             task_description=task_description,
             patch_content=patch_content,
+            change_plan=change_plan,
             patch_dry_run=patch_dry_run,
             patch_apply=patch_apply,
             patch_yes=patch_yes,
@@ -377,6 +463,8 @@ class FullTaskPipeline:
         full_continue_on_repair_fail: bool,
         full_git_on_success_only: bool,
     ) -> list[str]:
+        # Git stays downstream of validation stages;
+        # it should never hide earlier safety failures.
         reasons: list[str] = []
         if result.test_status.status == "failed" and full_stop_on_test_fail:
             reasons.append("Git stage blocked because test stage failed.")
@@ -435,8 +523,9 @@ class FullTaskPipeline:
     def _run_final_report(
         self,
         result: FullTaskResult,
-        patch_result: object | None,
         analysis_result: object | None,
+        change_plan_result: object | None,
+        patch_result: object | None,
         test_result: object | None,
         repair_result: object | None,
         git_result: object | None,
@@ -444,6 +533,7 @@ class FullTaskPipeline:
         return self.final_report_builder.build(
             result=result,
             analysis_result=analysis_result,
+            change_plan_result=change_plan_result,
             patch_result=patch_result,
             test_result=test_result,
             repair_result=repair_result,
@@ -456,8 +546,11 @@ class FullTaskPipeline:
         repair_result: object | None,
         git_result: object | None,
     ) -> None:
+        # Final reports keep a flat artifact list so users can
+        # inspect every generated file quickly.
         for stage in [
             result.analysis_status,
+            result.change_plan_status,
             result.patch_status,
             result.test_status,
             result.repair_status,
@@ -482,6 +575,7 @@ class FullTaskPipeline:
     def _compute_overall_status(self, result: FullTaskResult) -> str:
         statuses = [
             result.analysis_status.status,
+            result.change_plan_status.status,
             result.patch_status.status,
             result.test_status.status,
             result.repair_status.status,
@@ -505,6 +599,28 @@ class FullTaskPipeline:
         stage: FullTaskStageStatus,
         exc: Exception,
     ) -> None:
+        # Record stage failures in-place instead of bubbling out
+        # so the pipeline can still close the loop.
         stage.status = "failed"
         stage.finished_at = datetime.now().isoformat()
         stage.errors.append(str(exc))
+
+    def _block_downstream_after_analysis_failure(self, result: FullTaskResult) -> None:
+        result.change_plan_status.status = "blocked"
+        result.change_plan_status.errors.append("Blocked by analysis stage failure.")
+        result.test_status.status = "blocked"
+        result.test_status.errors.append("Blocked by analysis stage failure.")
+        result.repair_status.status = "blocked"
+        result.repair_status.errors.append("Blocked by analysis stage failure.")
+        result.git_status.status = "blocked"
+        result.git_status.errors.append("Blocked by analysis stage failure.")
+
+    def _block_downstream_after_analysis_risk(self, result: FullTaskResult) -> None:
+        result.change_plan_status.status = "blocked"
+        result.change_plan_status.errors.append("Blocked by high-risk analysis result.")
+        result.test_status.status = "blocked"
+        result.test_status.errors.append("Blocked by high-risk analysis result.")
+        result.repair_status.status = "blocked"
+        result.repair_status.errors.append("Blocked by high-risk analysis result.")
+        result.git_status.status = "blocked"
+        result.git_status.errors.append("Blocked by high-risk analysis result.")

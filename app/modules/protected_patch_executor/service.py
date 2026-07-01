@@ -48,6 +48,7 @@ class ProtectedPatchExecutorService:
         changed_files = self._parse_changed_files(request.patch_content)
         diff_summary = self._build_diff_preview(request.patch_content)
         diff_lines = self._count_diff_lines(request.patch_content)
+        # File writes are checked twice: first by plan boundaries, then by repo/path safety rules.
         guard = FileWriteGuard(
             repo_path=repo_path,
             allowed_files=change_plan.allowed_files,
@@ -88,6 +89,8 @@ class ProtectedPatchExecutorService:
             )
 
         if effective_dry_run:
+            # Dry-run returns the same boundary analysis as apply,
+            # but never touches the working tree.
             return PatchExecutionResult(
                 status="dry_run",
                 dry_run=True,
@@ -100,6 +103,8 @@ class ProtectedPatchExecutorService:
             )
 
         target_paths = [(repo_path / file_path).resolve() for file_path in changed_files]
+        # Backups happen before any write so rollback can restore
+        # either modified or newly created files.
         backups = self.backup_manager.create_backups(
             repo_path=repo_path,
             task_id=change_plan.task_id,
@@ -134,6 +139,8 @@ class ProtectedPatchExecutorService:
             rollback_errors: list[str] = []
             status = "failed"
             if request.auto_rollback_on_fail:
+                # Auto-rollback is best-effort.
+                # Its own failures stay visible in the result payload.
                 rollback_performed, rollback_errors = self.rollback_manager.rollback(
                     repo_path,
                     backups,
@@ -154,6 +161,7 @@ class ProtectedPatchExecutorService:
             )
 
     def _parse_changed_files(self, patch_content: str) -> list[str]:
+        # Parse unified diff targets early so every later guard can reason about the same file list.
         changed_files: list[str] = []
         for line in patch_content.splitlines():
             if not line.startswith("+++ "):
@@ -189,6 +197,8 @@ class ProtectedPatchExecutorService:
         )
 
     def _apply_patch_file(self, repo_path: Path, patch_content: str) -> None:
+        # `git apply` gives us a deterministic local patch engine
+        # without introducing remote Git side effects.
         with tempfile.NamedTemporaryFile(
             "w",
             encoding="utf-8",

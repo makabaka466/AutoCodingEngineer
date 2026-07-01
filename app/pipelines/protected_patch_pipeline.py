@@ -11,6 +11,8 @@ from app.core.models.change_plan_models import (
     PatchExecutionResult,
 )
 from app.modules.change_plan_builder.service import ChangePlanBuilderService
+from app.modules.change_plan_enricher.service import ChangePlanEnricherService
+from app.modules.change_plan_validator.service import ChangePlanValidatorService
 from app.modules.patch_execution_report_builder.service import PatchExecutionReportBuilderService
 from app.modules.protected_patch_executor.service import ProtectedPatchExecutorService
 from app.pipelines.analysis_pipeline import AnalysisPipeline
@@ -29,6 +31,8 @@ class ProtectedPatchPipeline:
     def __init__(self) -> None:
         self.analysis_pipeline = AnalysisPipeline()
         self.change_plan_builder = ChangePlanBuilderService()
+        self.change_plan_enricher = ChangePlanEnricherService()
+        self.change_plan_validator = ChangePlanValidatorService()
         self.executor = ProtectedPatchExecutorService()
         self.report_builder = PatchExecutionReportBuilderService()
 
@@ -70,12 +74,19 @@ class ProtectedPatchPipeline:
                 project_path=project_path,
                 llm_enabled=llm_enabled,
             )
+            # If the caller does not provide a plan,
+            # derive one from analysis instead of writing unbounded patches.
             effective_plan = self.change_plan_builder.build(
                 analysis_result,
                 extra_allowed_files=patch_allowed_files,
                 extra_protected_files=patch_protected_files,
                 max_changed_files=patch_max_changed_files or 3,
                 max_diff_lines=patch_max_diff_lines or 120,
+            )
+            effective_plan = self.change_plan_enricher.enrich(
+                effective_plan,
+                analysis_result.analysis,
+                analysis_result.scope_control,
             )
 
         if patch_max_diff_lines is not None:
@@ -93,6 +104,18 @@ class ProtectedPatchPipeline:
                 if normalized not in effective_plan.protected_files:
                     effective_plan.protected_files.append(normalized)
 
+        validation = self.change_plan_validator.validate(effective_plan)
+        effective_plan.allowed_files = validation.normalized_allowed_files
+        effective_plan.protected_files = validation.normalized_protected_files
+        effective_plan.targets = validation.effective_targets
+        effective_plan.manual_review_required = validation.manual_review_required
+        effective_plan.manual_review_reasons = validation.manual_review_reasons
+        effective_plan.blocked = validation.blocked
+        if validation.errors:
+            effective_plan.blocked_reasons = list(
+                dict.fromkeys(effective_plan.blocked_reasons + validation.errors)
+            )
+
         request = PatchExecutionRequest(
             repo_path=str(project_path),
             change_plan=effective_plan,
@@ -102,6 +125,8 @@ class ProtectedPatchPipeline:
             yes=patch_yes,
             auto_rollback_on_fail=patch_auto_rollback,
         )
+        # Keep execution behind a single request object so
+        # CLI and full-pipeline callers share the same guardrails.
         execution_result = self.executor.execute(request)
         report_paths = self.report_builder.build(
             change_plan=effective_plan,
@@ -121,11 +146,15 @@ class ProtectedPatchPipeline:
         if change_plan_file is None or not change_plan_file.exists():
             return None
         payload = json.loads(change_plan_file.read_text(encoding="utf-8"))
+        if "plan" in payload:
+            payload = payload["plan"]
         if "change_plan" in payload:
             payload = payload["change_plan"]
         return ChangePlan.model_validate(payload)
 
     def _write_change_plan(self, project_path: Path, change_plan: ChangePlan) -> Path:
+        # Persist the effective plan used for execution so
+        # later reports and audits can point to the exact boundary.
         output_dir = project_path / "outputs" / "json"
         output_dir.mkdir(parents=True, exist_ok=True)
         path = output_dir / f"{change_plan.task_id}.json"
