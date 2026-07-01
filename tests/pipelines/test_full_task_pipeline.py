@@ -80,6 +80,23 @@ def _git_result(tmp_path: Path, blocked: bool = False):
     )
 
 
+def _patch_result(tmp_path: Path, status: str = "dry_run"):
+    return SimpleNamespace(
+        status=status,
+        dry_run=True,
+        applied=False,
+        changed_files=["src/upload_service.py"],
+        blocked_files=[] if status != "blocked" else ["src/upload_service.py"],
+        diff_lines=1,
+        validation_warnings=[],
+        validation_errors=[] if status != "blocked" else ["blocked"],
+        rollback_performed=False,
+        report_path=str(tmp_path / "outputs" / "reports" / "patch.md"),
+        json_path=str(tmp_path / "outputs" / "json" / "patch.json"),
+        change_plan_path=str(tmp_path / "outputs" / "json" / "change-plan.json"),
+    )
+
+
 def test_full_task_pipeline_success_flow_generates_git_and_final_reports(tmp_path: Path) -> None:
     pipeline = FullTaskPipeline()
     pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
@@ -160,4 +177,52 @@ def test_full_task_pipeline_repair_failure_blocks_git_by_default(tmp_path: Path)
 
     assert result.repair_status.status == "failed"
     assert result.git_status.status == "blocked"
+    assert Path(result.final_report_path).exists()
+
+
+def test_full_task_pipeline_can_enter_patch_stage_when_enabled(tmp_path: Path) -> None:
+    patch_file = tmp_path / "demo.patch"
+    patch_file.write_text("diff --git a/src/demo.py b/src/demo.py\n", encoding="utf-8")
+    pipeline = FullTaskPipeline()
+    pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
+    pipeline.protected_patch_pipeline = SimpleNamespace(
+        run=lambda **_: _patch_result(tmp_path, status="dry_run")
+    )
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=True))
+    pipeline.git_workflow_pipeline = SimpleNamespace(
+        run=lambda **_: _git_result(tmp_path, blocked=False)
+    )
+
+    result = pipeline.run(
+        project_path=tmp_path,
+        task_description="Fix tracked file regression",
+        full_enable_patch=True,
+        full_patch_file=patch_file,
+    )
+
+    assert result.patch_status.status == "success"
+    assert result.test_status.status == "success"
+
+
+def test_full_task_pipeline_records_blocked_patch_stage(tmp_path: Path) -> None:
+    patch_file = tmp_path / "demo.patch"
+    patch_file.write_text("diff --git a/src/demo.py b/src/demo.py\n", encoding="utf-8")
+    pipeline = FullTaskPipeline()
+    pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
+    pipeline.protected_patch_pipeline = SimpleNamespace(
+        run=lambda **_: _patch_result(tmp_path, status="blocked")
+    )
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=True))
+    pipeline.git_workflow_pipeline = SimpleNamespace(
+        run=lambda **_: _git_result(tmp_path, blocked=False)
+    )
+
+    result = pipeline.run(
+        project_path=tmp_path,
+        task_description="Fix tracked file regression",
+        full_enable_patch=True,
+        full_patch_file=patch_file,
+    )
+
+    assert result.patch_status.status == "blocked"
     assert Path(result.final_report_path).exists()

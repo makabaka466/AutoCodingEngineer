@@ -17,6 +17,12 @@ def test_final_report_builder_writes_markdown_and_json(tmp_path: Path) -> None:
             report_path="outputs/reports/analysis.md",
             json_path="outputs/json/analysis.json",
         ),
+        patch_status=FullTaskStageStatus(
+            stage="patch",
+            status="dry_run",
+            report_path="outputs/reports/patch.md",
+            json_path="outputs/json/patch.json",
+        ),
         test_status=FullTaskStageStatus(
             stage="test",
             status="failed",
@@ -41,3 +47,4 @@ def test_final_report_builder_writes_markdown_and_json(tmp_path: Path) -> None:
     assert "overall_status" in payload
     assert "AutoCodingEngineer Final Task Report" in markdown
     assert "Git 工作流摘要" in markdown
+    assert "Patch 执行阶段摘要" in markdown

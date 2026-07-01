@@ -32,6 +32,7 @@ python -m ruff check .
 - `--mode test`
 - `--mode repair-loop`
 - `--mode git-workflow`
+- `--mode patch`
 - `--mode full`
 
 ## Common Options
@@ -59,10 +60,26 @@ python -m ruff check .
 - `--git-commit`
 - `--git-commit-message`
 - `--git-yes`
+- `--patch-file`
+- `--change-plan-file`
+- `--patch-dry-run`
+- `--patch-apply`
+- `--patch-yes`
+- `--patch-auto-rollback`
+- `--patch-max-diff-lines`
+- `--patch-max-changed-files`
+- `--patch-allowed-file`
+- `--patch-protected-file`
 - `--full-stop-on-analysis-risk`
 - `--full-stop-on-test-fail`
 - `--full-continue-on-repair-fail`
 - `--full-git-on-success-only`
+- `--full-enable-patch`
+- `--full-patch-file`
+- `--full-patch-dry-run`
+- `--full-patch-apply`
+- `--full-patch-yes`
+- `--full-patch-auto-rollback`
 - `--llm`
 - `--no-llm`
 - `--ollama-model`
@@ -193,11 +210,69 @@ python -m app.cli ^
 
 See [docs/examples/git-workflow-scenarios.md](docs/examples/git-workflow-scenarios.md) for more examples.
 
+## Protected Patch Mode
+
+Use `--mode patch` to run a guarded local patch execution flow.
+
+Key rules:
+
+- a `ChangePlan` is required before real writes
+- dry-run is the default behavior
+- real writes require both `--patch-apply` and `--patch-yes`
+- target files must stay inside `allowed_files`
+- `protected_files` are always blocked
+- diff size is checked before execution
+- real writes create backups and may roll back on failure
+
+Dry-run example:
+
+```bash
+python -m app.cli ^
+  --repo "E:\learning\project\AutoCodingEngineer" ^
+  --mode patch ^
+  --task "Fix tracked file regression" ^
+  --patch-file "patches\demo.patch"
+```
+
+Apply with explicit confirmation:
+
+```bash
+python -m app.cli ^
+  --repo "E:\learning\project\AutoCodingEngineer" ^
+  --mode patch ^
+  --change-plan-file "outputs\json\change-plan-demo.json" ^
+  --patch-file "patches\demo.patch" ^
+  --patch-apply ^
+  --patch-yes
+```
+
+Auto rollback example:
+
+```bash
+python -m app.cli ^
+  --repo "E:\learning\project\AutoCodingEngineer" ^
+  --mode patch ^
+  --change-plan-file "outputs\json\change-plan-demo.json" ^
+  --patch-file "patches\demo.patch" ^
+  --patch-apply ^
+  --patch-yes ^
+  --patch-auto-rollback
+```
+
+Outputs:
+
+- `outputs/reports/patch-execution-report-<timestamp>.md`
+- `outputs/json/patch-execution-report-<timestamp>.json`
+- `outputs/backups/<task_id>/...`
+
+See [docs/examples/protected-patch.md](docs/examples/protected-patch.md) for more examples.
+
 ## Full Pipeline Mode
 
 Use `--mode full` to run the safe end-to-end local orchestration flow:
 
 - analysis
+- optional protected patch stage
 - test
 - optional repair-loop
 - optional local git workflow planning
@@ -224,6 +299,18 @@ python -m app.cli ^
   --max-repair-rounds 1
 ```
 
+Enable patch stage in dry-run mode:
+
+```bash
+python -m app.cli ^
+  --repo "E:\learning\project\AutoCodingEngineer" ^
+  --mode full ^
+  --task "Fix tracked file regression" ^
+  --full-enable-patch ^
+  --full-patch-file "patches\demo.patch" ^
+  --full-patch-dry-run
+```
+
 Allow local branch and commit creation:
 
 ```bash
@@ -239,6 +326,8 @@ python -m app.cli ^
 Notes:
 
 - repair-loop is not entered unless `--repair-on-fail` is supplied
+- patch stage is not entered unless `--full-enable-patch` is supplied
+- protected patch real writes require `--full-patch-apply` and `--full-patch-yes`
 - local git branch and commit actions still require `--git-yes`
 - the tool does not auto-push
 - the tool does not auto-create a remote PR

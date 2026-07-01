@@ -10,6 +10,7 @@ from app.pipelines.analysis_pipeline import AnalysisPipeline
 from app.pipelines.change_pipeline import ChangePipeline
 from app.pipelines.full_task_pipeline import FullTaskPipeline
 from app.pipelines.git_workflow_pipeline import GitWorkflowPipeline
+from app.pipelines.protected_patch_pipeline import ProtectedPatchPipeline
 from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
 from app.pipelines.test_pipeline import TestPipeline
 
@@ -63,6 +64,22 @@ FULL_GIT_ON_SUCCESS_ONLY_OPTION = typer.Option(
     True,
     "--full-git-on-success-only/--full-git-even-on-failure",
 )
+PATCH_FILE_OPTION = typer.Option(None, "--patch-file")
+CHANGE_PLAN_FILE_OPTION = typer.Option(None, "--change-plan-file")
+PATCH_DRY_RUN_OPTION = typer.Option(False, "--patch-dry-run")
+PATCH_APPLY_OPTION = typer.Option(False, "--patch-apply")
+PATCH_YES_OPTION = typer.Option(False, "--patch-yes")
+PATCH_AUTO_ROLLBACK_OPTION = typer.Option(False, "--patch-auto-rollback")
+PATCH_MAX_DIFF_LINES_OPTION = typer.Option(None, "--patch-max-diff-lines", min=1)
+PATCH_MAX_CHANGED_FILES_OPTION = typer.Option(None, "--patch-max-changed-files", min=1)
+PATCH_ALLOWED_FILE_OPTION = typer.Option([], "--patch-allowed-file")
+PATCH_PROTECTED_FILE_OPTION = typer.Option([], "--patch-protected-file")
+FULL_ENABLE_PATCH_OPTION = typer.Option(False, "--full-enable-patch")
+FULL_PATCH_FILE_OPTION = typer.Option(None, "--full-patch-file")
+FULL_PATCH_DRY_RUN_OPTION = typer.Option(False, "--full-patch-dry-run")
+FULL_PATCH_APPLY_OPTION = typer.Option(False, "--full-patch-apply")
+FULL_PATCH_YES_OPTION = typer.Option(False, "--full-patch-yes")
+FULL_PATCH_AUTO_ROLLBACK_OPTION = typer.Option(False, "--full-patch-auto-rollback")
 
 
 def _parse_test_commands(raw_commands: list[str]) -> list[list[str]]:
@@ -114,6 +131,22 @@ def main(
     full_stop_on_test_fail: bool = FULL_STOP_ON_TEST_FAIL_OPTION,
     full_continue_on_repair_fail: bool = FULL_CONTINUE_ON_REPAIR_FAIL_OPTION,
     full_git_on_success_only: bool = FULL_GIT_ON_SUCCESS_ONLY_OPTION,
+    patch_file: Path | None = PATCH_FILE_OPTION,
+    change_plan_file: Path | None = CHANGE_PLAN_FILE_OPTION,
+    patch_dry_run: bool = PATCH_DRY_RUN_OPTION,
+    patch_apply: bool = PATCH_APPLY_OPTION,
+    patch_yes: bool = PATCH_YES_OPTION,
+    patch_auto_rollback: bool = PATCH_AUTO_ROLLBACK_OPTION,
+    patch_max_diff_lines: int | None = PATCH_MAX_DIFF_LINES_OPTION,
+    patch_max_changed_files: int | None = PATCH_MAX_CHANGED_FILES_OPTION,
+    patch_allowed_file: list[str] = PATCH_ALLOWED_FILE_OPTION,
+    patch_protected_file: list[str] = PATCH_PROTECTED_FILE_OPTION,
+    full_enable_patch: bool = FULL_ENABLE_PATCH_OPTION,
+    full_patch_file: Path | None = FULL_PATCH_FILE_OPTION,
+    full_patch_dry_run: bool = FULL_PATCH_DRY_RUN_OPTION,
+    full_patch_apply: bool = FULL_PATCH_APPLY_OPTION,
+    full_patch_yes: bool = FULL_PATCH_YES_OPTION,
+    full_patch_auto_rollback: bool = FULL_PATCH_AUTO_ROLLBACK_OPTION,
 ) -> None:
     """Run the requested workflow and print output file paths."""
     settings = get_settings()
@@ -226,6 +259,12 @@ def main(
             test_timeout=test_timeout,
             test_commands=manual_test_commands or None,
             llm_enabled=llm_enabled,
+            full_enable_patch=full_enable_patch,
+            full_patch_file=full_patch_file,
+            full_patch_dry_run=full_patch_dry_run,
+            full_patch_apply=full_patch_apply,
+            full_patch_yes=full_patch_yes,
+            full_patch_auto_rollback=full_patch_auto_rollback,
             repair_on_fail=repair_on_fail,
             max_repair_rounds=max_repair_rounds,
             repair_dry_run=repair_dry_run,
@@ -248,6 +287,31 @@ def main(
         typer.echo(f"Overall status: {result.overall_status}")
         typer.echo(f"Final report: {result.final_report_path}")
         typer.echo(f"Final JSON: {result.final_json_path}")
+        return
+
+    if mode == "patch":
+        patch_content = None
+        if patch_file and patch_file.exists():
+            patch_content = patch_file.read_text(encoding="utf-8")
+        result = ProtectedPatchPipeline().run(
+            project_path=project_path,
+            task_description=task or None,
+            patch_content=patch_content,
+            change_plan_file=change_plan_file,
+            patch_dry_run=patch_dry_run or not (patch_apply and patch_yes),
+            patch_apply=patch_apply,
+            patch_yes=patch_yes,
+            patch_auto_rollback=patch_auto_rollback,
+            patch_max_diff_lines=patch_max_diff_lines,
+            patch_max_changed_files=patch_max_changed_files,
+            patch_allowed_files=patch_allowed_file or None,
+            patch_protected_files=patch_protected_file or None,
+            llm_enabled=llm_enabled,
+        )
+        typer.echo("Protected patch pipeline completed.")
+        typer.echo(f"Patch status: {result.status}")
+        typer.echo(f"Patch report: {result.report_path}")
+        typer.echo(f"Patch JSON: {result.json_path}")
         return
 
     if mode == "apply-change" and not apply:

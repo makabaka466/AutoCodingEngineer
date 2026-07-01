@@ -10,6 +10,7 @@ from app.core.models.full_task_models import FullTaskResult, FullTaskStageStatus
 from app.modules.final_report_builder.service import FinalReportBuilderService
 from app.pipelines.analysis_pipeline import AnalysisPipeline
 from app.pipelines.git_workflow_pipeline import GitWorkflowPipeline
+from app.pipelines.protected_patch_pipeline import ProtectedPatchPipeline
 from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
 from app.pipelines.test_pipeline import TestPipeline
 
@@ -19,6 +20,7 @@ class FullTaskPipeline:
 
     def __init__(self) -> None:
         self.analysis_pipeline = AnalysisPipeline()
+        self.protected_patch_pipeline = ProtectedPatchPipeline()
         self.test_pipeline = TestPipeline()
         self.repair_loop_pipeline = RepairLoopPipeline()
         self.git_workflow_pipeline = GitWorkflowPipeline()
@@ -32,6 +34,12 @@ class FullTaskPipeline:
         test_timeout: int = 120,
         test_commands: list[list[str]] | None = None,
         llm_enabled: bool = False,
+        full_enable_patch: bool = False,
+        full_patch_file: Path | None = None,
+        full_patch_dry_run: bool = True,
+        full_patch_apply: bool = False,
+        full_patch_yes: bool = False,
+        full_patch_auto_rollback: bool = False,
         repair_on_fail: bool = False,
         max_repair_rounds: int = 1,
         repair_dry_run: bool = False,
@@ -52,6 +60,7 @@ class FullTaskPipeline:
     ) -> FullTaskResult:
         result = self._build_result(project_path=project_path, task_description=task_description)
         analysis_result = None
+        patch_result = None
         test_result = None
         repair_result = None
         git_result = None
@@ -92,6 +101,26 @@ class FullTaskPipeline:
                 result.git_status.status = "blocked"
                 result.git_status.errors.append("Blocked by high-risk analysis result.")
             else:
+                if full_enable_patch:
+                    try:
+                        patch_result = self._run_patch(
+                            result=result,
+                            project_path=project_path,
+                            task_description=task_description,
+                            patch_file=full_patch_file,
+                            patch_dry_run=full_patch_dry_run,
+                            patch_apply=full_patch_apply,
+                            patch_yes=full_patch_yes,
+                            patch_auto_rollback=full_patch_auto_rollback,
+                            llm_enabled=llm_enabled,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        self._mark_stage_failure(result.patch_status, exc)
+                        result.errors.append(str(exc))
+                        patch_result = None
+                else:
+                    result.patch_status.status = "skipped"
+                    result.patch_status.warnings.append("Patch stage not enabled.")
                 try:
                     test_result = self._run_test(
                         result=result,
@@ -170,6 +199,7 @@ class FullTaskPipeline:
         final_report_paths = self._run_final_report(
             result=result,
             analysis_result=analysis_result,
+            patch_result=patch_result,
             test_result=test_result,
             repair_result=repair_result,
             git_result=git_result,
@@ -189,6 +219,7 @@ class FullTaskPipeline:
             repo_path=str(project_path),
             task_description=task_description,
             analysis_status=FullTaskStageStatus(stage="analysis"),
+            patch_status=FullTaskStageStatus(stage="patch"),
             test_status=FullTaskStageStatus(stage="test"),
             repair_status=FullTaskStageStatus(stage="repair-loop"),
             git_status=FullTaskStageStatus(stage="git-workflow"),
@@ -245,6 +276,51 @@ class FullTaskPipeline:
             stage.status = "failed"
             stage.errors.append("Test verification failed.")
         return test_result
+
+    def _run_patch(
+        self,
+        result: FullTaskResult,
+        project_path: Path,
+        task_description: str,
+        patch_file: Path | None,
+        patch_dry_run: bool,
+        patch_apply: bool,
+        patch_yes: bool,
+        patch_auto_rollback: bool,
+        llm_enabled: bool,
+    ):
+        stage = result.patch_status
+        stage.status = "running"
+        stage.started_at = datetime.now().isoformat()
+        patch_content = None
+        if patch_file and patch_file.exists():
+            patch_content = patch_file.read_text(encoding="utf-8")
+        patch_result = self.protected_patch_pipeline.run(
+            project_path=project_path,
+            task_description=task_description,
+            patch_content=patch_content,
+            patch_dry_run=patch_dry_run,
+            patch_apply=patch_apply,
+            patch_yes=patch_yes,
+            patch_auto_rollback=patch_auto_rollback,
+            llm_enabled=llm_enabled,
+        )
+        stage.finished_at = datetime.now().isoformat()
+        stage.report_path = patch_result.report_path
+        stage.json_path = patch_result.json_path
+        if patch_result.status in {"success", "dry_run"}:
+            stage.status = "success"
+        elif patch_result.status == "blocked":
+            stage.status = "blocked"
+            stage.errors.extend(patch_result.validation_errors)
+        elif patch_result.status == "rolled_back":
+            stage.status = "failed"
+            stage.warnings.append("Patch execution rolled back after failure.")
+            stage.errors.extend(patch_result.validation_errors)
+        else:
+            stage.status = "failed"
+            stage.errors.extend(patch_result.validation_errors)
+        return patch_result
 
     def _run_repair(
         self,
@@ -359,6 +435,7 @@ class FullTaskPipeline:
     def _run_final_report(
         self,
         result: FullTaskResult,
+        patch_result: object | None,
         analysis_result: object | None,
         test_result: object | None,
         repair_result: object | None,
@@ -367,6 +444,7 @@ class FullTaskPipeline:
         return self.final_report_builder.build(
             result=result,
             analysis_result=analysis_result,
+            patch_result=patch_result,
             test_result=test_result,
             repair_result=repair_result,
             git_result=git_result,
@@ -380,6 +458,7 @@ class FullTaskPipeline:
     ) -> None:
         for stage in [
             result.analysis_status,
+            result.patch_status,
             result.test_status,
             result.repair_status,
             result.git_status,
@@ -403,6 +482,7 @@ class FullTaskPipeline:
     def _compute_overall_status(self, result: FullTaskResult) -> str:
         statuses = [
             result.analysis_status.status,
+            result.patch_status.status,
             result.test_status.status,
             result.repair_status.status,
             result.git_status.status,

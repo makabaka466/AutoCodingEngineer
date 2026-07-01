@@ -1,0 +1,1 @@
+"""Protected patch executor module."""

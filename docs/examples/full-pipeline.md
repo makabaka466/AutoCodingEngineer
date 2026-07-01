@@ -11,6 +11,20 @@ python -m app.cli ^
 
 This runs the safe orchestration path and always attempts to write a final task report.
 
+## Enable Patch Dry Run
+
+```bash
+python -m app.cli ^
+  --repo "E:\learning\project\AutoCodingEngineer" ^
+  --mode full ^
+  --task "Fix tracked file regression" ^
+  --full-enable-patch ^
+  --full-patch-file "patches\demo.patch" ^
+  --full-patch-dry-run
+```
+
+This inserts the protected patch stage before the test stage without writing files.
+
 ## Enable Repair Dry Run
 
 ```bash
@@ -52,6 +66,9 @@ Typical generated files:
 
 ## Common Blocked Scenarios
 
+- patch stage was enabled but the patch touched files outside `allowed_files`
+- patch apply was requested without `--full-patch-yes`
+- patch diff exceeded the configured limits
 - test stage failed and `--repair-on-fail` was not enabled
 - repair stage failed and git is restricted to success-only flow
 - git create branch or commit requested without `--git-yes`
