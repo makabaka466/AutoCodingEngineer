@@ -8,6 +8,7 @@ import typer
 from app.config import get_settings
 from app.pipelines.analysis_pipeline import AnalysisPipeline
 from app.pipelines.change_pipeline import ChangePipeline
+from app.pipelines.git_workflow_pipeline import GitWorkflowPipeline
 from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
 from app.pipelines.test_pipeline import TestPipeline
 
@@ -45,6 +46,12 @@ REPAIR_MAX_CHANGED_FILES_OPTION = typer.Option(2, "--repair-max-changed-files", 
 TEST_REPORT_OPTION = typer.Option(None, "--test-report")
 CHANGE_REPORT_OPTION = typer.Option(None, "--change-report")
 REPORT_ANALYSIS_OPTION = typer.Option(None, "--analysis-report")
+GIT_ALLOWED_FILE_OPTION = typer.Option([], "--git-allowed-file")
+GIT_CREATE_BRANCH_OPTION = typer.Option(False, "--git-create-branch")
+GIT_BRANCH_NAME_OPTION = typer.Option(None, "--git-branch-name")
+GIT_COMMIT_OPTION = typer.Option(False, "--git-commit")
+GIT_COMMIT_MESSAGE_OPTION = typer.Option(None, "--git-commit-message")
+GIT_YES_OPTION = typer.Option(False, "--git-yes")
 
 
 def _parse_test_commands(raw_commands: list[str]) -> list[list[str]]:
@@ -86,6 +93,12 @@ def main(
     test_report: Path | None = TEST_REPORT_OPTION,
     change_report: Path | None = CHANGE_REPORT_OPTION,
     analysis_report: Path | None = REPORT_ANALYSIS_OPTION,
+    git_allowed_file: list[str] = GIT_ALLOWED_FILE_OPTION,
+    git_create_branch: bool = GIT_CREATE_BRANCH_OPTION,
+    git_branch_name: str | None = GIT_BRANCH_NAME_OPTION,
+    git_commit: bool = GIT_COMMIT_OPTION,
+    git_commit_message: str | None = GIT_COMMIT_MESSAGE_OPTION,
+    git_yes: bool = GIT_YES_OPTION,
 ) -> None:
     """Run the requested workflow and print output file paths."""
     settings = get_settings()
@@ -158,6 +171,34 @@ def main(
         typer.echo(f"Markdown report: {result.report_markdown_path}")
         typer.echo(f"JSON report: {result.report_json_path}")
         typer.echo(f"Final status: {result.final_status}")
+        return
+
+    if mode == "git-workflow":
+        if not task:
+            raise typer.BadParameter("git-workflow mode requires --task")
+        if git_commit and not git_yes:
+            typer.echo("git-workflow commit requires --git-yes")
+            raise typer.Exit(code=2)
+        if git_create_branch and not git_yes:
+            typer.echo("git-workflow branch creation requires --git-yes")
+            raise typer.Exit(code=2)
+        result = GitWorkflowPipeline().run(
+            project_path=project_path,
+            task_description=task,
+            allowed_changed_files=git_allowed_file or None,
+            branch_name_override=git_branch_name,
+            commit_message_override=git_commit_message,
+            create_branch=git_create_branch,
+            create_commit=git_commit,
+            git_yes=git_yes,
+            test_report_path=test_report,
+            change_report_path=change_report,
+        )
+        typer.echo("Git workflow completed.")
+        typer.echo(f"Branch plan: {result.branch_plan.branch_name}")
+        typer.echo(f"Commit plan: {result.commit_plan.message}")
+        typer.echo(f"PR draft: {result.pr_description_paths.markdown_path}")
+        typer.echo(f"Workflow report: {result.workflow_report_paths.markdown_path}")
         return
 
     if mode == "apply-change" and not apply:

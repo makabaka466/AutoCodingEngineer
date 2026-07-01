@@ -31,6 +31,7 @@ python -m ruff check .
 - `--mode apply-change`
 - `--mode test`
 - `--mode repair-loop`
+- `--mode git-workflow`
 
 ## Common Options
 
@@ -51,6 +52,12 @@ python -m ruff check .
 - `--test-report`
 - `--change-report`
 - `--analysis-report`
+- `--git-allowed-file`
+- `--git-create-branch`
+- `--git-branch-name`
+- `--git-commit`
+- `--git-commit-message`
+- `--git-yes`
 - `--llm`
 - `--no-llm`
 - `--ollama-model`
@@ -145,6 +152,41 @@ python -m app.cli ^
   --repair-apply ^
   --repair-yes
 ```
+
+## Git Workflow
+
+Use `git-workflow` to generate local branch, commit, PR draft, and workflow report artifacts.
+
+```bash
+python -m app.cli ^
+  --project-path "E:\learning\project\AutoCodingEngineer" ^
+  --mode git-workflow ^
+  --task "Fix tracked file regression"
+```
+
+To create a local branch:
+
+```bash
+python -m app.cli ^
+  --project-path "E:\learning\project\AutoCodingEngineer" ^
+  --mode git-workflow ^
+  --task "Fix tracked file regression" ^
+  --git-create-branch ^
+  --git-yes
+```
+
+To create a local commit:
+
+```bash
+python -m app.cli ^
+  --project-path "E:\learning\project\AutoCodingEngineer" ^
+  --mode git-workflow ^
+  --task "Fix tracked file regression" ^
+  --git-commit ^
+  --git-yes
+```
+
+See [docs/examples/git-workflow-scenarios.md](docs/examples/git-workflow-scenarios.md) for more examples.
 
 ## LLM Boundaries
 
