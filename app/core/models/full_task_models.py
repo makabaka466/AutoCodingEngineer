@@ -30,8 +30,13 @@ class FullTaskResult(BaseModel):
     repair_status: FullTaskStageStatus
     git_status: FullTaskStageStatus
     final_report_status: FullTaskStageStatus
+    archive_status: FullTaskStageStatus = Field(
+        default_factory=lambda: FullTaskStageStatus(stage="archive")
+    )
     final_report_path: str | None = None
     final_json_path: str | None = None
+    archive_report_path: str | None = None
+    archive_json_path: str | None = None
     generated_reports: list[str] = Field(default_factory=list)
     generated_json_files: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)

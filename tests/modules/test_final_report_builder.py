@@ -39,6 +39,7 @@ def test_final_report_builder_writes_markdown_and_json(tmp_path: Path) -> None:
         repair_status=FullTaskStageStatus(stage="repair-loop", status="skipped"),
         git_status=FullTaskStageStatus(stage="git-workflow", status="blocked"),
         final_report_status=FullTaskStageStatus(stage="final-report", status="pending"),
+        archive_status=FullTaskStageStatus(stage="archive", status="success"),
         generated_reports=["outputs/reports/analysis.md", "outputs/reports/test.md"],
         generated_json_files=["outputs/json/analysis.json", "outputs/json/test.json"],
         warnings=["Need manual review."],
@@ -54,3 +55,4 @@ def test_final_report_builder_writes_markdown_and_json(tmp_path: Path) -> None:
     assert "AutoCodingEngineer Final Task Report" in markdown
     assert "## 4. ChangePlan Summary" in markdown
     assert "## 8. Git Summary" in markdown
+    assert "## 10. TaskRun Archive Summary" in markdown

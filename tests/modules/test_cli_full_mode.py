@@ -19,6 +19,8 @@ def test_cli_mode_full_runs_pipeline_and_passes_flags(monkeypatch, tmp_path: Pat
                 overall_status="success",
                 final_report_path=str(tmp_path / "outputs" / "reports" / "final.md"),
                 final_json_path=str(tmp_path / "outputs" / "json" / "final.json"),
+                archive_report_path=str(tmp_path / "outputs" / "reports" / "archive.md"),
+                archive_json_path=str(tmp_path / "outputs" / "json" / "archive.json"),
             )
 
     monkeypatch.setattr(cli_module, "FullTaskPipeline", FakePipeline)
@@ -44,4 +46,5 @@ def test_cli_mode_full_runs_pipeline_and_passes_flags(monkeypatch, tmp_path: Pat
     assert captured["repair_on_fail"] is True
     assert captured["git_create_branch"] is True
     assert captured["git_commit"] is True
+    assert captured["full_disable_archive"] is False
     assert "Full task pipeline completed." in result.stdout

@@ -111,6 +111,17 @@ def _change_plan_result(tmp_path: Path, blocked: bool = False):
     )
 
 
+def _archive_result(tmp_path: Path):
+    return SimpleNamespace(
+        report_path=str(tmp_path / "outputs" / "reports" / "archive.md"),
+        json_path=str(tmp_path / "outputs" / "json" / "archive.json"),
+        artifact_index_path=str(tmp_path / "outputs" / "json" / "artifact-index.json"),
+        warnings=[],
+        errors=[],
+        task_run=SimpleNamespace(artifacts=[], decisions=[], manual_review_items=[]),
+    )
+
+
 def test_full_task_pipeline_success_flow_generates_git_and_final_reports(tmp_path: Path) -> None:
     pipeline = FullTaskPipeline()
     pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
@@ -254,3 +265,61 @@ def test_full_task_pipeline_runs_change_plan_stage_when_enabled(tmp_path: Path) 
 
     assert result.change_plan_status.status == "success"
     assert any(path.endswith("change-plan.md") for path in result.generated_reports)
+
+
+def test_full_task_pipeline_runs_archive_stage_by_default(tmp_path: Path) -> None:
+    pipeline = FullTaskPipeline()
+    pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=True))
+    pipeline.git_workflow_pipeline = SimpleNamespace(
+        run=lambda **_: _git_result(tmp_path, blocked=False)
+    )
+    pipeline.task_run_archive_pipeline = SimpleNamespace(run=lambda **_: _archive_result(tmp_path))
+
+    result = pipeline.run(
+        project_path=tmp_path,
+        task_description="Fix tracked file regression",
+    )
+
+    assert result.archive_status.status == "success"
+    assert result.archive_report_path.endswith("archive.md")
+    assert any(path.endswith("archive.md") for path in result.generated_reports)
+
+
+def test_full_task_pipeline_can_disable_archive_stage(tmp_path: Path) -> None:
+    pipeline = FullTaskPipeline()
+    pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=True))
+    pipeline.git_workflow_pipeline = SimpleNamespace(
+        run=lambda **_: _git_result(tmp_path, blocked=False)
+    )
+
+    result = pipeline.run(
+        project_path=tmp_path,
+        task_description="Fix tracked file regression",
+        full_disable_archive=True,
+    )
+
+    assert result.archive_status.status == "skipped"
+    assert any("disabled" in item for item in result.archive_status.warnings)
+
+
+def test_full_task_pipeline_records_archive_failure_as_warning_only(tmp_path: Path) -> None:
+    pipeline = FullTaskPipeline()
+    pipeline.analysis_pipeline = SimpleNamespace(run=lambda **_: _analysis_result(tmp_path))
+    pipeline.test_pipeline = SimpleNamespace(run=lambda **_: _test_result(tmp_path, passed=True))
+    pipeline.git_workflow_pipeline = SimpleNamespace(
+        run=lambda **_: _git_result(tmp_path, blocked=False)
+    )
+    pipeline.task_run_archive_pipeline = SimpleNamespace(
+        run=lambda **_: (_ for _ in ()).throw(RuntimeError("archive failed"))
+    )
+
+    result = pipeline.run(
+        project_path=tmp_path,
+        task_description="Fix tracked file regression",
+    )
+
+    assert result.archive_status.status == "failed"
+    assert result.overall_status == "success"
+    assert any("Archive stage failed" in item for item in result.warnings)

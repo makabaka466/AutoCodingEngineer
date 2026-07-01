@@ -25,6 +25,7 @@ class FinalReportBuilderService:
         test_result: object | None = None,
         repair_result: object | None = None,
         git_result: object | None = None,
+        archive_result: object | None = None,
     ) -> ReportPaths:
         reports_dir = self.output_root / "reports"
         json_dir = self.output_root / "json"
@@ -42,6 +43,7 @@ class FinalReportBuilderService:
             "test_summary": self._build_test_summary(test_result),
             "repair_summary": self._build_repair_summary(repair_result),
             "git_summary": self._build_git_summary(git_result),
+            "archive_summary": self._build_archive_summary(archive_result, result),
         }
         json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         markdown_path.write_text(
@@ -53,6 +55,7 @@ class FinalReportBuilderService:
                 test_summary=payload["test_summary"],
                 repair_summary=payload["repair_summary"],
                 git_summary=payload["git_summary"],
+                archive_summary=payload["archive_summary"],
             ),
             encoding="utf-8",
         )
@@ -170,6 +173,41 @@ class FinalReportBuilderService:
             "pr_draft_json_path": str(getattr(pr_paths, "json_path", "")) or None,
         }
 
+    def _build_archive_summary(
+        self,
+        archive_result: object | None,
+        result: FullTaskResult,
+    ) -> dict[str, object]:
+        task_run = getattr(archive_result, "task_run", None)
+        report_path = (
+            getattr(archive_result, "report_path", None) or result.archive_report_path
+        )
+        json_path = getattr(archive_result, "json_path", None) or result.archive_json_path
+        artifact_count = (
+            len(getattr(task_run, "artifacts", [])) if task_run is not None else 0
+        )
+        decision_count = (
+            len(getattr(task_run, "decisions", [])) if task_run is not None else 0
+        )
+        manual_review_item_count = (
+            len(getattr(task_run, "manual_review_items", []))
+            if task_run is not None
+            else 0
+        )
+        warning_count = len(result.archive_status.warnings) + len(
+            getattr(archive_result, "warnings", [])
+        )
+        return {
+            "enabled": result.archive_status.status != "skipped",
+            "status": result.archive_status.status,
+            "report_path": report_path,
+            "json_path": json_path,
+            "artifact_count": artifact_count,
+            "decision_count": decision_count,
+            "manual_review_item_count": manual_review_item_count,
+            "warning_count": warning_count,
+        }
+
     def _render_markdown(
         self,
         result: FullTaskResult,
@@ -179,6 +217,7 @@ class FinalReportBuilderService:
         test_summary: dict[str, object],
         repair_summary: dict[str, object],
         git_summary: dict[str, object],
+        archive_summary: dict[str, object],
     ) -> str:
         def render_list(items: list[str]) -> str:
             return "\n".join(f"- {item}" for item in items) if items else "- none"
@@ -191,6 +230,7 @@ class FinalReportBuilderService:
             ("repair-loop", result.repair_status),
             ("git-workflow", result.git_status),
             ("final-report", result.final_report_status),
+            ("archive", result.archive_status),
         ]
         stage_table = "\n".join(
             f"| {name} | {status.status} | {status.report_path or '-'} | "
@@ -262,7 +302,16 @@ class FinalReportBuilderService:
             "## 9. Outputs\n"
             f"- Markdown:\n{render_list(result.generated_reports)}\n"
             f"- JSON:\n{render_list(result.generated_json_files)}\n\n"
-            "## 10. Warnings And Errors\n"
+            "## 10. TaskRun Archive Summary\n"
+            f"- enabled: {archive_summary.get('enabled')}\n"
+            f"- archive_status: {archive_summary.get('status') or '-'}\n"
+            f"- archive_report: {archive_summary.get('report_path') or '-'}\n"
+            f"- archive_json: {archive_summary.get('json_path') or '-'}\n"
+            f"- artifact_count: {archive_summary.get('artifact_count') or 0}\n"
+            f"- decision_count: {archive_summary.get('decision_count') or 0}\n"
+            f"- manual_review_item_count: {archive_summary.get('manual_review_item_count') or 0}\n"
+            f"- warning_count: {archive_summary.get('warning_count') or 0}\n\n"
+            "## 11. Warnings And Errors\n"
             f"- warnings:\n{render_list(result.warnings)}\n"
             f"- errors:\n{render_list(result.errors)}\n"
         )

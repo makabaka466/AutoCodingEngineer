@@ -13,6 +13,7 @@ from app.pipelines.full_task_pipeline import FullTaskPipeline
 from app.pipelines.git_workflow_pipeline import GitWorkflowPipeline
 from app.pipelines.protected_patch_pipeline import ProtectedPatchPipeline
 from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
+from app.pipelines.task_run_archive_pipeline import TaskRunArchivePipeline
 from app.pipelines.test_pipeline import TestPipeline
 
 app = typer.Typer(help="Analyze local repositories and generate structured task reports.")
@@ -106,6 +107,17 @@ FULL_CHANGE_PLAN_MANUAL_REVIEW_OPTION = typer.Option(
     "--full-change-plan-manual-review",
 )
 FULL_CHANGE_PLAN_RISK_LEVEL_OPTION = typer.Option(None, "--full-change-plan-risk-level")
+FULL_RESULT_JSON_OPTION = typer.Option(None, "--full-result-json")
+ARCHIVE_INCLUDE_MISSING_OPTION = typer.Option(
+    True,
+    "--archive-include-missing-artifacts/--archive-skip-missing-artifacts",
+)
+ARCHIVE_DISABLED_OPTION = typer.Option(False, "--archive-disabled")
+FULL_DISABLE_ARCHIVE_OPTION = typer.Option(False, "--full-disable-archive")
+FULL_ARCHIVE_INCLUDE_MISSING_OPTION = typer.Option(
+    True,
+    "--full-archive-include-missing-artifacts/--full-archive-skip-missing-artifacts",
+)
 
 
 def _parse_test_commands(raw_commands: list[str]) -> list[list[str]]:
@@ -189,6 +201,11 @@ def main(
     full_change_plan_test_command: list[str] = FULL_CHANGE_PLAN_TEST_COMMAND_OPTION,
     full_change_plan_manual_review: bool = FULL_CHANGE_PLAN_MANUAL_REVIEW_OPTION,
     full_change_plan_risk_level: str | None = FULL_CHANGE_PLAN_RISK_LEVEL_OPTION,
+    full_result_json: Path | None = FULL_RESULT_JSON_OPTION,
+    archive_include_missing_artifacts: bool = ARCHIVE_INCLUDE_MISSING_OPTION,
+    archive_disabled: bool = ARCHIVE_DISABLED_OPTION,
+    full_disable_archive: bool = FULL_DISABLE_ARCHIVE_OPTION,
+    full_archive_include_missing_artifacts: bool = FULL_ARCHIVE_INCLUDE_MISSING_OPTION,
 ) -> None:
     """Run the requested workflow and print output file paths."""
     settings = get_settings()
@@ -263,6 +280,22 @@ def main(
         typer.echo(f"Markdown report: {result.report_markdown_path}")
         typer.echo(f"JSON result: {result.report_json_path}")
         typer.echo(f"Passed: {result.test_run_result.passed}")
+        return
+
+    if mode == "archive":
+        if archive_disabled:
+            typer.echo("archive mode is disabled by flag")
+            raise typer.Exit(code=2)
+        if full_result_json is None:
+            raise typer.BadParameter("archive mode requires --full-result-json")
+        result = TaskRunArchivePipeline().run(
+            full_result_json=full_result_json,
+            include_missing_artifacts=archive_include_missing_artifacts,
+        )
+        typer.echo("Task run archive completed.")
+        typer.echo(f"Archive report: {result.report_path}")
+        typer.echo(f"Archive JSON: {result.json_path}")
+        typer.echo(f"Artifact index: {result.artifact_index_path}")
         return
 
     if mode == "repair-loop":
@@ -357,11 +390,19 @@ def main(
             full_stop_on_test_fail=full_stop_on_test_fail,
             full_continue_on_repair_fail=full_continue_on_repair_fail,
             full_git_on_success_only=full_git_on_success_only,
+            full_disable_archive=full_disable_archive,
+            full_archive_include_missing_artifacts=full_archive_include_missing_artifacts,
         )
         typer.echo("Full task pipeline completed.")
         typer.echo(f"Overall status: {result.overall_status}")
         typer.echo(f"Final report: {result.final_report_path}")
         typer.echo(f"Final JSON: {result.final_json_path}")
+        archive_report_path = getattr(result, "archive_report_path", None)
+        archive_json_path = getattr(result, "archive_json_path", None)
+        if archive_report_path:
+            typer.echo(f"Archive report: {archive_report_path}")
+        if archive_json_path:
+            typer.echo(f"Archive JSON: {archive_json_path}")
         return
 
     if mode == "patch":

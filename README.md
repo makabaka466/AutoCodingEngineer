@@ -34,6 +34,7 @@ python -m ruff check .
 - `--mode git-workflow`
 - `--mode patch`
 - `--mode full`
+- `--mode archive`
 
 ## Common Options
 
@@ -80,6 +81,11 @@ python -m ruff check .
 - `--full-patch-apply`
 - `--full-patch-yes`
 - `--full-patch-auto-rollback`
+- `--full-result-json`
+- `--archive-include-missing-artifacts`
+- `--archive-disabled`
+- `--full-disable-archive`
+- `--full-archive-include-missing-artifacts`
 - `--llm`
 - `--no-llm`
 - `--ollama-model`
@@ -334,6 +340,48 @@ Notes:
 - final reports are written under `outputs/reports/` and `outputs/json/`
 
 See [docs/examples/full-pipeline.md](docs/examples/full-pipeline.md) for more examples.
+
+## Task Run Archive Mode
+
+`TaskRun Archive` is the unified execution archive for one full task run. It captures:
+
+- stage timeline
+- generated reports and JSON artifacts
+- artifact index
+- decision log
+- risk audit
+- confirmation log
+- manual review items
+- next-action suggestions
+
+`final report` explains the run outcome. `TaskRun Archive` is the audit-friendly record that
+collects the run timeline, artifacts, review points, and follow-up guidance in one place.
+
+Default full-mode behavior:
+
+- `--mode full` generates the final report
+- then it generates `TaskRun Archive`
+- use `--full-disable-archive` to skip the archive stage
+
+Standalone archive mode:
+
+```bash
+python -m app.cli ^
+  --repo "E:\learning\project\AutoCodingEngineer" ^
+  --mode archive ^
+  --full-result-json "outputs\json\final-task-report-demo.json"
+```
+
+Archive outputs:
+
+- `outputs/reports/task-run-archive-<timestamp>.md`
+- `outputs/json/task-run-archive-<timestamp>.json`
+- `outputs/json/artifact-index-<timestamp>.json`
+
+Use `--archive-include-missing-artifacts` to keep missing artifact records in the index. This is
+enabled by default so audit output can show expected-but-missing files.
+
+See [docs/examples/task-run-archive.md](docs/examples/task-run-archive.md) for archive scenarios.
 
 ## LLM Boundaries
 

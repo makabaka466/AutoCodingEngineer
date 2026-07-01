@@ -13,6 +13,7 @@ from app.pipelines.change_planning_pipeline import ChangePlanningPipeline
 from app.pipelines.git_workflow_pipeline import GitWorkflowPipeline
 from app.pipelines.protected_patch_pipeline import ProtectedPatchPipeline
 from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
+from app.pipelines.task_run_archive_pipeline import TaskRunArchivePipeline
 from app.pipelines.test_pipeline import TestPipeline
 
 
@@ -27,6 +28,7 @@ class FullTaskPipeline:
         self.repair_loop_pipeline = RepairLoopPipeline()
         self.git_workflow_pipeline = GitWorkflowPipeline()
         self.final_report_builder = FinalReportBuilderService()
+        self.task_run_archive_pipeline = TaskRunArchivePipeline()
 
     def run(
         self,
@@ -67,6 +69,8 @@ class FullTaskPipeline:
         full_stop_on_test_fail: bool = False,
         full_continue_on_repair_fail: bool = False,
         full_git_on_success_only: bool = True,
+        full_disable_archive: bool = False,
+        full_archive_include_missing_artifacts: bool = True,
     ) -> FullTaskResult:
         result = self._build_result(project_path=project_path, task_description=task_description)
         analysis_result = None
@@ -75,6 +79,7 @@ class FullTaskPipeline:
         test_result = None
         repair_result = None
         git_result = None
+        archive_result = None
 
         try:
             try:
@@ -243,7 +248,41 @@ class FullTaskPipeline:
         result.final_report_status.status = "success"
         result.final_report_status.report_path = str(final_report_paths.markdown_path)
         result.final_report_status.json_path = str(final_report_paths.json_path)
-        self._collect_generated_outputs(result, repair_result=repair_result, git_result=git_result)
+        if full_disable_archive:
+            result.archive_status.status = "skipped"
+            result.archive_status.warnings.append("Archive stage disabled by flag.")
+        else:
+            try:
+                archive_result = self._run_archive(
+                    result=result,
+                    include_missing_artifacts=full_archive_include_missing_artifacts,
+                )
+                result.archive_report_path = archive_result.report_path
+                result.archive_json_path = archive_result.json_path
+            except Exception as exc:  # noqa: BLE001
+                result.archive_status.status = "failed"
+                result.archive_status.finished_at = datetime.now().isoformat()
+                result.archive_status.errors.append(str(exc))
+                result.warnings.append(f"Archive stage failed: {exc}")
+        final_report_paths = self._run_final_report(
+            result=result,
+            analysis_result=analysis_result,
+            change_plan_result=change_plan_result,
+            patch_result=patch_result,
+            test_result=test_result,
+            repair_result=repair_result,
+            git_result=git_result,
+            archive_result=archive_result,
+        )
+        result.final_report_path = str(final_report_paths.markdown_path)
+        result.final_json_path = str(final_report_paths.json_path)
+        result.final_report_status.report_path = str(final_report_paths.markdown_path)
+        result.final_report_status.json_path = str(final_report_paths.json_path)
+        self._collect_generated_outputs(
+            result,
+            repair_result=repair_result,
+            git_result=git_result,
+        )
         result.overall_status = self._compute_overall_status(result)
         return result
 
@@ -261,6 +300,7 @@ class FullTaskPipeline:
             repair_status=FullTaskStageStatus(stage="repair-loop"),
             git_status=FullTaskStageStatus(stage="git-workflow"),
             final_report_status=FullTaskStageStatus(stage="final-report"),
+            archive_status=FullTaskStageStatus(stage="archive"),
         )
 
     def _run_analysis(
@@ -529,6 +569,7 @@ class FullTaskPipeline:
         test_result: object | None,
         repair_result: object | None,
         git_result: object | None,
+        archive_result: object | None = None,
     ):
         return self.final_report_builder.build(
             result=result,
@@ -538,7 +579,29 @@ class FullTaskPipeline:
             test_result=test_result,
             repair_result=repair_result,
             git_result=git_result,
+            archive_result=archive_result,
         )
+
+    def _run_archive(
+        self,
+        result: FullTaskResult,
+        include_missing_artifacts: bool,
+    ):
+        stage = result.archive_status
+        stage.status = "running"
+        stage.started_at = datetime.now().isoformat()
+        archive_result = self.task_run_archive_pipeline.run(
+            full_result=result,
+            full_result_json=Path(result.final_json_path) if result.final_json_path else None,
+            include_missing_artifacts=include_missing_artifacts,
+        )
+        stage.finished_at = datetime.now().isoformat()
+        stage.report_path = archive_result.report_path
+        stage.json_path = archive_result.json_path
+        stage.warnings.extend(archive_result.warnings)
+        stage.errors.extend(archive_result.errors)
+        stage.status = "success"
+        return archive_result
 
     def _collect_generated_outputs(
         self,
@@ -556,6 +619,7 @@ class FullTaskPipeline:
             result.repair_status,
             result.git_status,
             result.final_report_status,
+            result.archive_status,
         ]:
             if stage.report_path:
                 result.generated_reports.append(stage.report_path)
