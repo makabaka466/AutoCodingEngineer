@@ -8,12 +8,13 @@ import typer
 from app.config import get_settings
 from app.pipelines.analysis_pipeline import AnalysisPipeline
 from app.pipelines.change_pipeline import ChangePipeline
+from app.pipelines.full_task_pipeline import FullTaskPipeline
 from app.pipelines.git_workflow_pipeline import GitWorkflowPipeline
 from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
 from app.pipelines.test_pipeline import TestPipeline
 
 app = typer.Typer(help="Analyze local repositories and generate structured task reports.")
-PROJECT_PATH_OPTION = typer.Option(..., "--project-path", exists=True, file_okay=False)
+PROJECT_PATH_OPTION = typer.Option(..., "--project-path", "--repo", exists=True, file_okay=False)
 TASK_OPTION = typer.Option("", "--task")
 TOP_K_OPTION = typer.Option(None, "--top-k", min=1)
 CONTEXT_LINES_OPTION = typer.Option(None, "--context-lines", min=0)
@@ -52,6 +53,16 @@ GIT_BRANCH_NAME_OPTION = typer.Option(None, "--git-branch-name")
 GIT_COMMIT_OPTION = typer.Option(False, "--git-commit")
 GIT_COMMIT_MESSAGE_OPTION = typer.Option(None, "--git-commit-message")
 GIT_YES_OPTION = typer.Option(False, "--git-yes")
+FULL_STOP_ON_ANALYSIS_RISK_OPTION = typer.Option(False, "--full-stop-on-analysis-risk")
+FULL_STOP_ON_TEST_FAIL_OPTION = typer.Option(False, "--full-stop-on-test-fail")
+FULL_CONTINUE_ON_REPAIR_FAIL_OPTION = typer.Option(
+    False,
+    "--full-continue-on-repair-fail",
+)
+FULL_GIT_ON_SUCCESS_ONLY_OPTION = typer.Option(
+    True,
+    "--full-git-on-success-only/--full-git-even-on-failure",
+)
 
 
 def _parse_test_commands(raw_commands: list[str]) -> list[list[str]]:
@@ -99,6 +110,10 @@ def main(
     git_commit: bool = GIT_COMMIT_OPTION,
     git_commit_message: str | None = GIT_COMMIT_MESSAGE_OPTION,
     git_yes: bool = GIT_YES_OPTION,
+    full_stop_on_analysis_risk: bool = FULL_STOP_ON_ANALYSIS_RISK_OPTION,
+    full_stop_on_test_fail: bool = FULL_STOP_ON_TEST_FAIL_OPTION,
+    full_continue_on_repair_fail: bool = FULL_CONTINUE_ON_REPAIR_FAIL_OPTION,
+    full_git_on_success_only: bool = FULL_GIT_ON_SUCCESS_ONLY_OPTION,
 ) -> None:
     """Run the requested workflow and print output file paths."""
     settings = get_settings()
@@ -199,6 +214,40 @@ def main(
         typer.echo(f"Commit plan: {result.commit_plan.message}")
         typer.echo(f"PR draft: {result.pr_description_paths.markdown_path}")
         typer.echo(f"Workflow report: {result.workflow_report_paths.markdown_path}")
+        return
+
+    if mode == "full":
+        if not task:
+            raise typer.BadParameter("full mode requires --task")
+        result = FullTaskPipeline().run(
+            project_path=project_path,
+            task_description=task,
+            skip_tests=skip_tests,
+            test_timeout=test_timeout,
+            test_commands=manual_test_commands or None,
+            llm_enabled=llm_enabled,
+            repair_on_fail=repair_on_fail,
+            max_repair_rounds=max_repair_rounds,
+            repair_dry_run=repair_dry_run,
+            repair_apply=repair_apply,
+            repair_yes=repair_yes,
+            repair_max_diff_lines=repair_max_diff_lines,
+            repair_max_changed_files=repair_max_changed_files,
+            git_allowed_files=git_allowed_file or None,
+            git_create_branch=git_create_branch,
+            git_branch_name=git_branch_name,
+            git_commit=git_commit,
+            git_commit_message=git_commit_message,
+            git_yes=git_yes,
+            full_stop_on_analysis_risk=full_stop_on_analysis_risk,
+            full_stop_on_test_fail=full_stop_on_test_fail,
+            full_continue_on_repair_fail=full_continue_on_repair_fail,
+            full_git_on_success_only=full_git_on_success_only,
+        )
+        typer.echo("Full task pipeline completed.")
+        typer.echo(f"Overall status: {result.overall_status}")
+        typer.echo(f"Final report: {result.final_report_path}")
+        typer.echo(f"Final JSON: {result.final_json_path}")
         return
 
     if mode == "apply-change" and not apply:

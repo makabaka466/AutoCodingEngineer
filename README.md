@@ -32,6 +32,7 @@ python -m ruff check .
 - `--mode test`
 - `--mode repair-loop`
 - `--mode git-workflow`
+- `--mode full`
 
 ## Common Options
 
@@ -58,6 +59,10 @@ python -m ruff check .
 - `--git-commit`
 - `--git-commit-message`
 - `--git-yes`
+- `--full-stop-on-analysis-risk`
+- `--full-stop-on-test-fail`
+- `--full-continue-on-repair-fail`
+- `--full-git-on-success-only`
 - `--llm`
 - `--no-llm`
 - `--ollama-model`
@@ -187,6 +192,59 @@ python -m app.cli ^
 ```
 
 See [docs/examples/git-workflow-scenarios.md](docs/examples/git-workflow-scenarios.md) for more examples.
+
+## Full Pipeline Mode
+
+Use `--mode full` to run the safe end-to-end local orchestration flow:
+
+- analysis
+- test
+- optional repair-loop
+- optional local git workflow planning
+- final task report
+
+Minimal run:
+
+```bash
+python -m app.cli ^
+  --repo "E:\learning\project\AutoCodingEngineer" ^
+  --mode full ^
+  --task "Fix tracked file regression"
+```
+
+Enable repair-loop in dry-run mode:
+
+```bash
+python -m app.cli ^
+  --repo "E:\learning\project\AutoCodingEngineer" ^
+  --mode full ^
+  --task "Fix tracked file regression" ^
+  --repair-on-fail ^
+  --repair-dry-run ^
+  --max-repair-rounds 1
+```
+
+Allow local branch and commit creation:
+
+```bash
+python -m app.cli ^
+  --repo "E:\learning\project\AutoCodingEngineer" ^
+  --mode full ^
+  --task "Fix tracked file regression" ^
+  --git-create-branch ^
+  --git-commit ^
+  --git-yes
+```
+
+Notes:
+
+- repair-loop is not entered unless `--repair-on-fail` is supplied
+- local git branch and commit actions still require `--git-yes`
+- the tool does not auto-push
+- the tool does not auto-create a remote PR
+- final reports are written under `outputs/reports/` and `outputs/json/`
+
+See [docs/examples/full-pipeline.md](docs/examples/full-pipeline.md) for more examples.
 
 ## LLM Boundaries
 

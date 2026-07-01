@@ -1,0 +1,430 @@
+"""Full local task execution pipeline."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from uuid import uuid4
+
+from app.core.models.full_task_models import FullTaskResult, FullTaskStageStatus
+from app.modules.final_report_builder.service import FinalReportBuilderService
+from app.pipelines.analysis_pipeline import AnalysisPipeline
+from app.pipelines.git_workflow_pipeline import GitWorkflowPipeline
+from app.pipelines.repair_loop_pipeline import RepairLoopPipeline
+from app.pipelines.test_pipeline import TestPipeline
+
+
+class FullTaskPipeline:
+    """Orchestrate analysis, test, repair, git workflow, and final reporting."""
+
+    def __init__(self) -> None:
+        self.analysis_pipeline = AnalysisPipeline()
+        self.test_pipeline = TestPipeline()
+        self.repair_loop_pipeline = RepairLoopPipeline()
+        self.git_workflow_pipeline = GitWorkflowPipeline()
+        self.final_report_builder = FinalReportBuilderService()
+
+    def run(
+        self,
+        project_path: Path,
+        task_description: str,
+        skip_tests: bool = False,
+        test_timeout: int = 120,
+        test_commands: list[list[str]] | None = None,
+        llm_enabled: bool = False,
+        repair_on_fail: bool = False,
+        max_repair_rounds: int = 1,
+        repair_dry_run: bool = False,
+        repair_apply: bool = False,
+        repair_yes: bool = False,
+        repair_max_diff_lines: int = 80,
+        repair_max_changed_files: int = 2,
+        git_allowed_files: list[str] | None = None,
+        git_create_branch: bool = False,
+        git_branch_name: str | None = None,
+        git_commit: bool = False,
+        git_commit_message: str | None = None,
+        git_yes: bool = False,
+        full_stop_on_analysis_risk: bool = False,
+        full_stop_on_test_fail: bool = False,
+        full_continue_on_repair_fail: bool = False,
+        full_git_on_success_only: bool = True,
+    ) -> FullTaskResult:
+        result = self._build_result(project_path=project_path, task_description=task_description)
+        analysis_result = None
+        test_result = None
+        repair_result = None
+        git_result = None
+
+        try:
+            try:
+                analysis_result = self._run_analysis(
+                    result=result,
+                    project_path=project_path,
+                    task_description=task_description,
+                    llm_enabled=llm_enabled,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self._mark_stage_failure(result.analysis_status, exc)
+                result.errors.append(str(exc))
+                result.test_status.status = "blocked"
+                result.test_status.errors.append("Blocked by analysis stage failure.")
+                result.repair_status.status = "blocked"
+                result.repair_status.errors.append("Blocked by analysis stage failure.")
+                result.git_status.status = "blocked"
+                result.git_status.errors.append("Blocked by analysis stage failure.")
+                analysis_result = None
+
+            analysis_risk_blocked = False
+            if analysis_result is not None and full_stop_on_analysis_risk:
+                risk_level = getattr(getattr(analysis_result, "analysis", None), "risk_level", "")
+                if risk_level == "high":
+                    analysis_risk_blocked = True
+                    result.analysis_status.warnings.append(
+                        "High-risk analysis result blocked downstream stages."
+                    )
+
+            if analysis_risk_blocked:
+                result.test_status.status = "blocked"
+                result.test_status.errors.append("Blocked by high-risk analysis result.")
+                result.repair_status.status = "blocked"
+                result.repair_status.errors.append("Blocked by high-risk analysis result.")
+                result.git_status.status = "blocked"
+                result.git_status.errors.append("Blocked by high-risk analysis result.")
+            else:
+                try:
+                    test_result = self._run_test(
+                        result=result,
+                        project_path=project_path,
+                        skip_tests=skip_tests,
+                        test_commands=test_commands,
+                        test_timeout=test_timeout,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    self._mark_stage_failure(result.test_status, exc)
+                    result.errors.append(str(exc))
+                    test_result = None
+                tests_passed = (
+                    getattr(getattr(test_result, "test_run_result", None), "passed", None)
+                    if test_result is not None
+                    else None
+                )
+
+                if tests_passed is False and repair_on_fail:
+                    try:
+                        repair_result = self._run_repair(
+                            result=result,
+                            project_path=project_path,
+                            analysis_result=analysis_result,
+                            test_result=test_result,
+                            max_repair_rounds=max_repair_rounds,
+                            repair_dry_run=repair_dry_run,
+                            repair_apply=repair_apply,
+                            repair_yes=repair_yes,
+                            repair_max_diff_lines=repair_max_diff_lines,
+                            repair_max_changed_files=repair_max_changed_files,
+                            llm_enabled=llm_enabled,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        self._mark_stage_failure(result.repair_status, exc)
+                        result.errors.append(str(exc))
+                        repair_result = None
+                elif tests_passed is False:
+                    result.repair_status.status = "skipped"
+                    result.repair_status.warnings.append("Repair loop not enabled.")
+                else:
+                    result.repair_status.status = "skipped"
+                    result.repair_status.warnings.append("Repair loop not needed.")
+
+                git_block_reasons = self._collect_git_block_reasons(
+                    result=result,
+                    tests_passed=tests_passed,
+                    full_stop_on_test_fail=full_stop_on_test_fail,
+                    full_continue_on_repair_fail=full_continue_on_repair_fail,
+                    full_git_on_success_only=full_git_on_success_only,
+                )
+                if git_block_reasons:
+                    result.git_status.status = "blocked"
+                    result.git_status.errors.extend(git_block_reasons)
+                else:
+                    try:
+                        git_result = self._run_git(
+                            result=result,
+                            project_path=project_path,
+                            task_description=task_description,
+                            git_allowed_files=git_allowed_files,
+                            git_create_branch=git_create_branch,
+                            git_branch_name=git_branch_name,
+                            git_commit=git_commit,
+                            git_commit_message=git_commit_message,
+                            git_yes=git_yes,
+                            test_result=test_result,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        self._mark_stage_failure(result.git_status, exc)
+                        result.errors.append(str(exc))
+                        git_result = None
+        except Exception as exc:  # noqa: BLE001
+            result.errors.append(str(exc))
+
+        final_report_paths = self._run_final_report(
+            result=result,
+            analysis_result=analysis_result,
+            test_result=test_result,
+            repair_result=repair_result,
+            git_result=git_result,
+        )
+        result.final_report_path = str(final_report_paths.markdown_path)
+        result.final_json_path = str(final_report_paths.json_path)
+        result.final_report_status.status = "success"
+        result.final_report_status.report_path = str(final_report_paths.markdown_path)
+        result.final_report_status.json_path = str(final_report_paths.json_path)
+        self._collect_generated_outputs(result, repair_result=repair_result, git_result=git_result)
+        result.overall_status = self._compute_overall_status(result)
+        return result
+
+    def _build_result(self, project_path: Path, task_description: str) -> FullTaskResult:
+        return FullTaskResult(
+            task_id=f"task-{uuid4().hex[:8]}",
+            repo_path=str(project_path),
+            task_description=task_description,
+            analysis_status=FullTaskStageStatus(stage="analysis"),
+            test_status=FullTaskStageStatus(stage="test"),
+            repair_status=FullTaskStageStatus(stage="repair-loop"),
+            git_status=FullTaskStageStatus(stage="git-workflow"),
+            final_report_status=FullTaskStageStatus(stage="final-report"),
+        )
+
+    def _run_analysis(
+        self,
+        result: FullTaskResult,
+        project_path: Path,
+        task_description: str,
+        llm_enabled: bool,
+    ):
+        stage = result.analysis_status
+        stage.status = "running"
+        stage.started_at = datetime.now().isoformat()
+        analysis_result = self.analysis_pipeline.run(
+            description=task_description,
+            project_path=project_path,
+            llm_enabled=llm_enabled,
+        )
+        stage.status = "success"
+        stage.finished_at = datetime.now().isoformat()
+        stage.report_path = str(analysis_result.report_paths.markdown_path)
+        stage.json_path = str(analysis_result.report_paths.json_path)
+        return analysis_result
+
+    def _run_test(
+        self,
+        result: FullTaskResult,
+        project_path: Path,
+        skip_tests: bool,
+        test_commands: list[list[str]] | None,
+        test_timeout: int,
+    ):
+        stage = result.test_status
+        if skip_tests:
+            stage.status = "skipped"
+            stage.warnings.append("Test stage skipped by flag.")
+            return None
+        stage.status = "running"
+        stage.started_at = datetime.now().isoformat()
+        test_result = self.test_pipeline.run(
+            project_path=project_path,
+            manual_commands=test_commands,
+            timeout_seconds=test_timeout,
+        )
+        stage.finished_at = datetime.now().isoformat()
+        stage.report_path = test_result.report_markdown_path
+        stage.json_path = test_result.report_json_path
+        if test_result.test_run_result.passed:
+            stage.status = "success"
+        else:
+            stage.status = "failed"
+            stage.errors.append("Test verification failed.")
+        return test_result
+
+    def _run_repair(
+        self,
+        result: FullTaskResult,
+        project_path: Path,
+        analysis_result: object | None,
+        test_result: object,
+        max_repair_rounds: int,
+        repair_dry_run: bool,
+        repair_apply: bool,
+        repair_yes: bool,
+        repair_max_diff_lines: int,
+        repair_max_changed_files: int,
+        llm_enabled: bool,
+    ):
+        stage = result.repair_status
+        stage.status = "running"
+        stage.started_at = datetime.now().isoformat()
+        effective_dry_run = repair_dry_run or not (repair_apply and repair_yes)
+        repair_result = self.repair_loop_pipeline.run(
+            project_path=project_path,
+            test_report_path=Path(test_result.report_json_path),
+            analysis_report_path=(
+                Path(analysis_result.report_paths.json_path)
+                if analysis_result is not None
+                else None
+            ),
+            max_rounds=max_repair_rounds,
+            repair_dry_run=effective_dry_run,
+            repair_apply=repair_apply,
+            repair_yes=repair_yes,
+            repair_max_diff_lines=repair_max_diff_lines,
+            repair_max_changed_files=repair_max_changed_files,
+            llm_enabled=llm_enabled,
+        )
+        stage.finished_at = datetime.now().isoformat()
+        stage.report_path = repair_result.report_markdown_path
+        stage.json_path = repair_result.report_json_path
+        if repair_result.final_status in {"passed", "manual_required"}:
+            stage.status = "success"
+        elif repair_result.final_status == "blocked":
+            stage.status = "blocked"
+            stage.errors.append(repair_result.final_summary)
+        else:
+            stage.status = "failed"
+            stage.errors.append(repair_result.final_summary)
+        return repair_result
+
+    def _collect_git_block_reasons(
+        self,
+        result: FullTaskResult,
+        tests_passed: bool | None,
+        full_stop_on_test_fail: bool,
+        full_continue_on_repair_fail: bool,
+        full_git_on_success_only: bool,
+    ) -> list[str]:
+        reasons: list[str] = []
+        if result.test_status.status == "failed" and full_stop_on_test_fail:
+            reasons.append("Git stage blocked because test stage failed.")
+        if full_git_on_success_only and result.test_status.status == "failed":
+            reasons.append("Git stage requires a successful test stage.")
+        if (
+            result.repair_status.status in {"failed", "blocked"}
+            and not full_continue_on_repair_fail
+        ):
+            reasons.append("Git stage blocked because repair stage did not succeed.")
+        if tests_passed is None and result.test_status.status == "skipped":
+            reasons.append("Git stage blocked because test stage was skipped.")
+        return reasons
+
+    def _run_git(
+        self,
+        result: FullTaskResult,
+        project_path: Path,
+        task_description: str,
+        git_allowed_files: list[str] | None,
+        git_create_branch: bool,
+        git_branch_name: str | None,
+        git_commit: bool,
+        git_commit_message: str | None,
+        git_yes: bool,
+        test_result: object | None,
+    ):
+        stage = result.git_status
+        stage.status = "running"
+        stage.started_at = datetime.now().isoformat()
+        git_result = self.git_workflow_pipeline.run(
+            project_path=project_path,
+            task_description=task_description,
+            allowed_changed_files=git_allowed_files,
+            branch_name_override=git_branch_name,
+            commit_message_override=git_commit_message,
+            create_branch=git_create_branch,
+            create_commit=git_commit,
+            git_yes=git_yes,
+            test_report_path=(
+                Path(test_result.report_json_path) if test_result is not None else None
+            ),
+        )
+        stage.finished_at = datetime.now().isoformat()
+        stage.report_path = str(git_result.workflow_report_paths.markdown_path)
+        stage.json_path = str(git_result.workflow_report_paths.json_path)
+        if git_result.status_check.blocked or git_result.commit_plan.blocked:
+            stage.status = "blocked"
+            stage.errors.extend(
+                git_result.status_check.errors + git_result.commit_plan.blocked_reasons
+            )
+        else:
+            stage.status = "success"
+        return git_result
+
+    def _run_final_report(
+        self,
+        result: FullTaskResult,
+        analysis_result: object | None,
+        test_result: object | None,
+        repair_result: object | None,
+        git_result: object | None,
+    ):
+        return self.final_report_builder.build(
+            result=result,
+            analysis_result=analysis_result,
+            test_result=test_result,
+            repair_result=repair_result,
+            git_result=git_result,
+        )
+
+    def _collect_generated_outputs(
+        self,
+        result: FullTaskResult,
+        repair_result: object | None,
+        git_result: object | None,
+    ) -> None:
+        for stage in [
+            result.analysis_status,
+            result.test_status,
+            result.repair_status,
+            result.git_status,
+            result.final_report_status,
+        ]:
+            if stage.report_path:
+                result.generated_reports.append(stage.report_path)
+            if stage.json_path:
+                result.generated_json_files.append(stage.json_path)
+        if repair_result is not None and getattr(repair_result, "report_json_path", None):
+            if repair_result.report_json_path not in result.generated_json_files:
+                result.generated_json_files.append(repair_result.report_json_path)
+        if git_result is not None:
+            pr_markdown = str(git_result.pr_description_paths.markdown_path)
+            pr_json = str(git_result.pr_description_paths.json_path)
+            if pr_markdown not in result.generated_reports:
+                result.generated_reports.append(pr_markdown)
+            if pr_json not in result.generated_json_files:
+                result.generated_json_files.append(pr_json)
+
+    def _compute_overall_status(self, result: FullTaskResult) -> str:
+        statuses = [
+            result.analysis_status.status,
+            result.test_status.status,
+            result.repair_status.status,
+            result.git_status.status,
+            result.final_report_status.status,
+        ]
+        if all(status in {"success", "skipped"} for status in statuses):
+            return "success"
+        if any(status == "failed" for status in statuses):
+            if any(status == "success" for status in statuses):
+                return "partial_success"
+            return "failed"
+        if any(status == "blocked" for status in statuses):
+            if any(status == "success" for status in statuses):
+                return "partial_success"
+            return "blocked"
+        return "partial_success"
+
+    def _mark_stage_failure(
+        self,
+        stage: FullTaskStageStatus,
+        exc: Exception,
+    ) -> None:
+        stage.status = "failed"
+        stage.finished_at = datetime.now().isoformat()
+        stage.errors.append(str(exc))
